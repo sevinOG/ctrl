@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Ctrl" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/ctrl_accent</item>
+        <item name="colorPrimaryDark">@color/ctrl_bg</item>
+        <item name="colorAccent">@color/ctrl_accent</item>
+        <item name="android:windowBackground">@color/ctrl_bg</item>
+        <item name="android:statusBarColor">@color/ctrl_bg</item>
+        <item name="android:navigationBarColor">@color/ctrl_bg</item>
+        <item name="android:textColorPrimary">@color/ctrl_text</item>
+        <item name="android:textColorSecondary">@color/ctrl_muted</item>
+    </style>
+</resources>

@@ -1,2 +1,116 @@
-# ctrl
-CTRL: chat-driven Android phone control via accessibility (no root)
+# CTRL
+
+CTRL v0.1 is a native Android app that lets you chat with a model that operates the phone through Accessibility. It does not use root.
+
+Package: `dev.sevin.ctrl`  
+minSdk 28 · targetSdk 35 · Kotlin · Gradle
+
+## What it does
+
+- Chat in the main activity, plus a floating chat head (`SYSTEM_ALERT_WINDOW`) that expands into a compact panel.
+- A persistent foreground notification with Open chat, Stop/Pause, and inline reply (`RemoteInput`).
+- Control through an `AccessibilityService`: tap, long-press, swipe, scroll, set text, global actions, and open app by name or package.
+- Primary perception is a compact text feed of the active window, with short indices so the model can say `tap #12`.
+- Screenshot fallback via MediaProjection when the model asks or the feed is sparse. `FLAG_SECURE` black frames are detected and reported to the model.
+- A bounded agent loop with a Stop button that always works. Step progress is shown in the chat head.
+- Confirm dialogs before send, pay/buy/checkout, delete, uninstall, and permission/settings-looking actions. Password fields are never auto-typed.
+- Local action log.
+
+## Providers
+
+Settings (and the chat-head quick switch) can use:
+
+| Provider | Auth | Notes |
+| --- | --- | --- |
+| xAI (Grok) | API key | `https://api.grok.com/v1` (`api.x.ai` still works as the same API) |
+| Meta (Llama / Muse) | API key | `https://api.meta.ai/v1` |
+| Groq | API key | `https://api.groq.com/openai/v1` |
+| OpenRouter | API key | Key check uses `GET /api/v1/key`. The public `/models` list is not treated as success. |
+| Waerhouse / local PC | optional key | Custom OpenAI-compatible base URL. Plain HTTP to Tailscale `100.x` and `*.ts.net` is allowed. |
+| Local (on-device) | none | User-picked GGUF via SAF. No models are bundled. |
+
+API keys are stored in `EncryptedSharedPreferences`. Defaults are empty.
+
+Vision screenshots are sent only when screenshots are enabled **and** the selected model reports image input. Otherwise CTRL stays feed-only. Meta's model list currently does not report modalities, so those models stay feed-only unless a later catalog adds that field.
+
+## On-device inference
+
+Local inference sits behind `InferenceEngine` (`load` / `unload`, streaming generate, optional JSON grammar, memory/thermal stats).
+
+v0.1 implements llama.cpp over JNI/NDK for `arm64-v8a`, CPU by default. Optional Gradle flags:
+
+```bash
+./gradlew assembleDebug -Pctrl.llama.vulkan=true
+./gradlew assembleDebug -Pctrl.llama.opencl=true
+```
+
+Settings: context size, threads, GPU layers. The model unloads after idle time and on low memory.
+
+Stubs only (not implemented): MediaPipe / LiteRT-LM, MLC, Qualcomm QNN/NPU. A Shizuku shell backend interface is present and unimplemented.
+
+## Setup
+
+1. Install JDK 17+ and Android SDK 35 with NDK 27.
+2. Clone with the llama.cpp submodule:
+
+```bash
+git clone --recurse-submodules <this-repo>
+cd ctrl
+```
+
+If the submodule is missing:
+
+```bash
+git submodule update --init --recursive
+```
+
+3. Build:
+
+```bash
+./gradlew assembleDebug
+./gradlew testDebugUnitTest
+```
+
+Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
+
+4. Sideload the APK. Complete onboarding:
+   - Display over other apps
+   - Notifications
+   - Accessibility. On Android 13+, sideloaded apps often need **App info → Allow restricted settings** before Accessibility can be turned on.
+   - Screen capture consent (needed for screenshot fallback)
+
+5. Open Settings, pick a provider, paste a key or Waerhouse URL, tap **Test**, then refresh or type a model id.
+
+### Waerhouse / llama-server over Tailscale
+
+On the PC, run an OpenAI-compatible server, for example llama-server, and put the phone on the same tailnet. In CTRL choose **Waerhouse / local PC** and enter a URL such as:
+
+- `http://100.x.y.z:8080/v1`
+- `http://your-pc.tailnet.ts.net:8080/v1`
+
+The key is optional. Cleartext HTTP is enabled so those Tailscale hosts work. Prefer Tailscale rather than exposing the server on the public internet.
+
+### Local GGUF
+
+Choose **Local (on-device)**, pick a `.gguf` file, set context/threads/GPU layers, and save. First load can take a while and needs enough free RAM for the model.
+
+## Limitations
+
+- Games, Flutter/canvas, and other custom-drawn UIs often expose a sparse accessibility feed. CTRL can fall back to a screenshot, but many models still struggle without a usable node tree.
+- Some apps ignore injected accessibility actions or `dispatchGesture` input.
+- `FLAG_SECURE` windows (banking, some DRM video, password managers) produce black frames. CTRL notes this to the model and continues with the text feed when one exists.
+- Accessibility cannot grant itself. Restricted settings on Android 13+ must be allowed manually for sideloaded APKs.
+- On-device llama.cpp is CPU-first in the default build. Vulkan/OpenCL need the optional flags and a device that actually supports those backends.
+- No Shizuku, no root, no bundled models.
+
+## Tests
+
+Unit tests cover:
+
+- node-tree serializer
+- tool-call parser
+- risky-action classifier
+- provider config / key-check parsing
+- `InferenceEngine` with a fake engine
+
+On-device native inference cannot be runtime-tested in CI or this VM. The debug build compiles the llama.cpp JNI library for `arm64-v8a`; loading a GGUF and generating tokens still needs a real phone.
