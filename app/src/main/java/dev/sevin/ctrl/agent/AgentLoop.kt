@@ -35,6 +35,10 @@ class AgentLoop(private val runtime: CtrlRuntime) {
     private val pauseFlag = AtomicBoolean(false)
     private var job: Job? = null
     private var confirmWait: CompletableDeferred<Boolean>? = null
+    private val loopGuard = LoopGuard()
+    private val recentActions = ArrayDeque<String>()
+    private var clipboardFallbacks = 0
+    private var lastActionResult: String = ""
 
     val running: Boolean get() = job?.isActive == true
 
@@ -45,7 +49,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         startLoop()
     }
 
-    fun stop(message: String = "Stopped.", logLine: String = "STOP") {
+    fun stop(message: String = "stopped: user", logLine: String = "stopped: user") {
         stopFlag.set(true)
         pauseFlag.set(false)
         runtime.engines.llama.stop()
@@ -80,6 +84,11 @@ class AgentLoop(private val runtime: CtrlRuntime) {
     private fun startLoop() {
         stopFlag.set(false)
         pauseFlag.set(false)
+        loopGuard.reset()
+        recentActions.clear()
+        clipboardFallbacks = 0
+        lastActionResult = ""
+        runtime.overlay.setAgentMode(true)
         job = scope.launch { runLoop() }
     }
 
@@ -108,6 +117,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
 
                 runtime.progress = "Step $step / $maxSteps"
                 runtime.notifyChanged()
+                runtime.overlay.setAgentMode(true)
 
                 val a11y = CtrlAccessibilityService.instance
                 if (a11y == null) {
@@ -151,7 +161,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                 val turn = try {
                     complete(config.provider, feed.json, feedNote, lastImage)
                 } catch (e: Exception) {
-                    runtime.append("system", "Model error: ${e.message}")
+                    runtime.append("system", "stopped: error ${e.message}")
                     runtime.log.append("MODEL_ERROR ${e.message}")
                     break
                 } finally {
@@ -190,10 +200,30 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                             break
                         }
                     }
+                    val screenBefore = feed.json
                     val result = execute(call)
+                    lastActionResult = result
+                    rememberAction("${describe(call)} -> $result")
                     runtime.log.append("STEP $step ${describe(call)} -> $result")
                     runtime.progress = "Step $step / $maxSteps: ${call.name}"
                     runtime.notifyChanged()
+                    val screenAfter = try {
+                        withContext(Dispatchers.Main) { a11y.currentFeed().json }
+                    } catch (_: Exception) {
+                        screenBefore
+                    }
+                    if (call !is ToolCall.AskUser && call !is ToolCall.Done &&
+                        loopGuard.observe(LoopGuard.signature(call), result, screenAfter)
+                    ) {
+                        runtime.append(
+                            "assistant",
+                            "I repeated the same action without progress ($result). What should I do next?",
+                        )
+                        runtime.append("system", "stopped: loop guard")
+                        runtime.log.append("stopped: loop guard")
+                        finished = true
+                        break
+                    }
                     when (call) {
                         is ToolCall.Screenshot -> screenshotRequested = true
                         is ToolCall.AskUser -> {
@@ -210,22 +240,42 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                 }
                 if (finished) break
                 if (step == maxSteps) {
-                    runtime.append("system", "Reached the step limit ($maxSteps).")
+                    runtime.append("system", "stopped: max steps")
+                    runtime.log.append("stopped: max steps")
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            runtime.append("system", "Agent error: ${e.message}")
+            runtime.append("system", "stopped: error ${e.message}")
             runtime.log.append("AGENT_ERROR ${e.javaClass.simpleName}: ${e.message}")
         } finally {
             lastImage = null
+            runtime.overlay.setAgentMode(false)
             try {
                 runtime.runStore.markIdle()
             } catch (_: Exception) {
             }
             runtime.progress = "Idle"
             runtime.notifyChanged()
+        }
+    }
+
+    private fun rememberAction(line: String) {
+        recentActions.addLast(line)
+        while (recentActions.size > 3) recentActions.removeFirst()
+    }
+
+    private fun actionContext(): String {
+        if (recentActions.isEmpty() && lastActionResult.isBlank()) return ""
+        return buildString {
+            if (lastActionResult.isNotBlank()) {
+                append("Last action result: ").append(lastActionResult).append('\n')
+            }
+            if (recentActions.isNotEmpty()) {
+                append("Last 3 actions and results:\n")
+                recentActions.forEach { append("- ").append(it).append('\n') }
+            }
         }
     }
 
@@ -244,7 +294,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
             history.forEach { messages += ChatTurn(it.role, it.text) }
             messages += ChatTurn(
                 "user",
-                "FEED:\n$feedJson\n$feedNote\nReply with one JSON tool call.",
+                "FEED:\n$feedJson\n$feedNote\n${actionContext()}Reply with one JSON tool call.",
             )
             val out = StringBuilder()
             runtime.engines.llama.generate(
@@ -267,7 +317,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         messages.put(
             JSONObject().put("role", "user").put(
                 "content",
-                "Current screen feed (use #index to tap):\n$feedJson\n$feedNote",
+                "Current screen feed (use #index to tap):\n$feedJson\n$feedNote\n${actionContext()}",
             ),
         )
         val body = runtime.client.chat(
@@ -290,7 +340,16 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                         else false
                         if (ok) "ok" else "tap failed"
                     }
-                    is ToolCall.TypeText -> if (a11y.setText(call.index, call.text)) "ok" else "type failed"
+                    is ToolCall.TypeText -> {
+                        val allowPaste = clipboardFallbacks < 3
+                        val typed = a11y.setText(call.index, call.text, allowPaste)
+                        if (typed.startsWith("pasted")) clipboardFallbacks++
+                        if (!allowPaste && typed == "set_text ignored by app") {
+                            "clipboard fallback cap reached"
+                        } else {
+                            typed
+                        }
+                    }
                     is ToolCall.Swipe -> if (a11y.swipe(call.x1, call.y1, call.x2, call.y2, call.durationMs)) "ok" else "swipe failed"
                     is ToolCall.Scroll -> if (a11y.scroll(call.index, call.direction)) "ok" else "scroll failed"
                     is ToolCall.Global -> if (a11y.global(call.action)) "ok" else "global failed"
@@ -352,6 +411,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         const val SYSTEM_PROMPT = """You operate an Android phone through CTRL. You receive a compact accessibility feed. Each node has index i. Prefer tap/type by index.
 Tools: tap {index|x,y,long}, type {text,index}, swipe {x1,y1,x2,y2}, scroll {index,direction}, global {action: back|home|recents|notifications|quick_settings}, open_app {target}, wait {ms}, screenshot, ask_user {question}, done {summary}.
 Never type into password fields. Ask before send, pay, delete, uninstall, or permission changes.
+Read the last action result. If type did not land, do not keep retrying the same type call.
 If the feed is sparse, call screenshot. When finished, call done."""
 
         val TOOLS: JSONArray = JSONArray().apply {

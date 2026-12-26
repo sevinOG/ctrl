@@ -31,6 +31,10 @@ class SecureSettings(context: Context) {
         get() = prefs.getBoolean("chat_head", true)
         set(value) { commit(prefs.edit().putBoolean("chat_head", value), "chat_head") }
 
+    var chatHeadSizeDp: Int
+        get() = prefs.getInt("chat_head_size", 34).coerceIn(28, 56)
+        set(value) { prefs.edit().putInt("chat_head_size", value.coerceIn(28, 56)).apply() }
+
     var maxSteps: Int
         get() = prefs.getInt("max_steps", 12).coerceIn(1, 40)
         set(value) { prefs.edit().putInt("max_steps", value.coerceIn(1, 40)).apply() }

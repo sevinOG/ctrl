@@ -34,7 +34,7 @@ class CtrlForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> CtrlApp.instance.runtime.agent.stop()
+            ACTION_STOP -> CtrlApp.instance.runtime.agent.stop("stopped: user", "stopped: user")
             ACTION_PAUSE -> {
                 if (CtrlApp.instance.runtime.progress == "Paused") {
                     CtrlApp.instance.runtime.agent.resume()
@@ -88,7 +88,7 @@ class CtrlForegroundService : Service() {
 
     private fun quitFully() {
         val runtime = CtrlApp.instance.runtime
-        if (runtime.agent.running) runtime.agent.stop()
+        if (runtime.agent.running) runtime.agent.stop("stopped: user", "stopped: user")
         runtime.settings.chatHeadVisible = false
         runtime.overlay.hide()
         runtime.capture.stop()

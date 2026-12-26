@@ -22,6 +22,7 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
@@ -38,6 +39,7 @@ class OverlayController(private val context: Context) {
     private var closeTarget: View? = null
     private var closeParams: WindowManager.LayoutParams? = null
     private var snapAnimator: ValueAnimator? = null
+    private var agentMode = false
     private val refresh: () -> Unit = { handler.post { render() } }
 
     val showing: Boolean get() = root != null
@@ -56,9 +58,41 @@ class OverlayController(private val context: Context) {
         root = view
         bind(view, lp)
         wm.addView(view, lp)
+        applyBubbleSize()
         CtrlApp.instance.runtime.addListener(refresh)
         render()
         CtrlApp.instance.runtime.notifyChanged()
+    }
+
+    fun applyBubbleSize() {
+        val view = root ?: return
+        val visual = dp(CtrlApp.instance.runtime.settings.chatHeadSizeDp)
+        val touch = dp(maxOf(CtrlApp.instance.runtime.settings.chatHeadSizeDp, 48))
+        val hit = view.findViewById<FrameLayout>(R.id.bubbleHit)
+        val bubble = view.findViewById<TextView>(R.id.bubble)
+        hit.layoutParams = FrameLayout.LayoutParams(touch, touch)
+        bubble.layoutParams = FrameLayout.LayoutParams(visual, visual, Gravity.CENTER)
+        bubble.textSize = (CtrlApp.instance.runtime.settings.chatHeadSizeDp * 0.38f).coerceIn(11f, 20f)
+        hit.requestLayout()
+        params?.let { runCatching { wm.updateViewLayout(view, it) } }
+    }
+
+    fun setAgentMode(enabled: Boolean) {
+        agentMode = enabled
+        handler.post {
+            if (enabled) {
+                collapseForAgent()
+            } else if (root != null) {
+                setFocusable(false)
+            }
+        }
+    }
+
+    private fun collapseForAgent() {
+        val view = root ?: return
+        view.findViewById<View>(R.id.panel).visibility = View.GONE
+        view.findViewById<View>(R.id.bubbleHit).visibility = View.VISIBLE
+        setFocusable(false)
     }
 
     fun hide() {
@@ -85,7 +119,11 @@ class OverlayController(private val context: Context) {
 
     fun expand() {
         val view = root ?: return
-        view.findViewById<View>(R.id.bubble).visibility = View.GONE
+        if (agentMode) {
+            collapseForAgent()
+            return
+        }
+        view.findViewById<View>(R.id.bubbleHit).visibility = View.GONE
         view.findViewById<View>(R.id.panel).visibility = View.VISIBLE
         setFocusable(true)
         render()
@@ -94,7 +132,7 @@ class OverlayController(private val context: Context) {
     fun collapse() {
         val view = root ?: return
         view.findViewById<View>(R.id.panel).visibility = View.GONE
-        view.findViewById<View>(R.id.bubble).visibility = View.VISIBLE
+        view.findViewById<View>(R.id.bubbleHit).visibility = View.VISIBLE
         setFocusable(false)
         snapToNearestSide(haptic = false)
     }
@@ -102,16 +140,20 @@ class OverlayController(private val context: Context) {
     fun showConfirm(reason: String) {
         handler.post {
             if (root == null) show()
-            expand()
             val view = root ?: return@post
+            view.findViewById<View>(R.id.bubbleHit).visibility = View.GONE
+            view.findViewById<View>(R.id.panel).visibility = View.VISIBLE
+            setFocusable(false)
             view.findViewById<View>(R.id.confirmBar).visibility = View.VISIBLE
             view.findViewById<TextView>(R.id.confirmText).text = reason
+            render()
         }
     }
 
     fun hideConfirm() {
         handler.post {
             root?.findViewById<View>(R.id.confirmBar)?.visibility = View.GONE
+            if (agentMode) collapseForAgent()
         }
     }
 
@@ -124,7 +166,7 @@ class OverlayController(private val context: Context) {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun bind(view: View, lp: WindowManager.LayoutParams) {
-        val bubble = view.findViewById<TextView>(R.id.bubble)
+        val bubble = view.findViewById<View>(R.id.bubbleHit)
         var downX = 0f
         var downY = 0f
         var startX = 0
@@ -215,7 +257,7 @@ class OverlayController(private val context: Context) {
         }
         view.findViewById<Button>(R.id.btnCollapse).setOnClickListener { collapse() }
         view.findViewById<Button>(R.id.btnStop).setOnClickListener {
-            CtrlApp.instance.runtime.agent.stop()
+            CtrlApp.instance.runtime.agent.stop("stopped: user", "stopped: user")
         }
         val input = view.findViewById<EditText>(R.id.overlayInput)
         val send = {
@@ -339,10 +381,11 @@ class OverlayController(private val context: Context) {
     }
 
     private fun overlayFlags(focusable: Boolean): Int {
-        return if (focusable) {
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        val base = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        return if (focusable && !agentMode) {
+            base
         } else {
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            base or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         }
     }
 
@@ -353,7 +396,11 @@ class OverlayController(private val context: Context) {
         return metrics.widthPixels to metrics.heightPixels
     }
 
-    private fun bubbleSizePx(): Int = dp(46)
+    private fun bubbleSizePx(): Int {
+        val laidOut = root?.findViewById<View>(R.id.bubbleHit)?.width ?: 0
+        if (laidOut > 0) return laidOut
+        return dp(maxOf(CtrlApp.instance.runtime.settings.chatHeadSizeDp, 48))
+    }
 
     private fun dp(value: Int): Int =
         (value * context.resources.displayMetrics.density).toInt()

@@ -10,6 +10,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.SeekBar
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
@@ -65,6 +66,20 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnPickGguf).setOnClickListener {
             pickGguf.launch(arrayOf("*/*"))
         }
+        findViewById<SeekBar>(R.id.chatHeadSize).setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val size = 28 + progress
+                    findViewById<TextView>(R.id.chatHeadSizeLabel).text = "Chat head size: ${size}dp"
+                    if (fromUser) {
+                        settings.chatHeadSizeDp = size
+                        CtrlApp.instance.runtime.overlay.applyBubbleSize()
+                    }
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            },
+        )
         findViewById<Button>(R.id.btnCopyDebug).setOnClickListener { copyDebugLog() }
         findViewById<Button>(R.id.btnSave).setOnClickListener {
             save()
@@ -105,6 +120,8 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<CheckBox>(R.id.screenshotsEnabled).isChecked = settings.screenshotsEnabled
         findViewById<CheckBox>(R.id.chatHeadEnabled).isChecked =
             CtrlApp.instance.runtime.overlay.showing || settings.chatHeadVisible
+        findViewById<SeekBar>(R.id.chatHeadSize).progress = settings.chatHeadSizeDp - 28
+        findViewById<TextView>(R.id.chatHeadSizeLabel).text = "Chat head size: ${settings.chatHeadSizeDp}dp"
         findViewById<EditText>(R.id.maxSteps).setText(settings.maxSteps.toString())
         findViewById<EditText>(R.id.sparseThreshold).setText(settings.sparseThreshold.toString())
     }
@@ -126,6 +143,8 @@ class SettingsActivity : AppCompatActivity() {
         settings.threads = findViewById<EditText>(R.id.threads).text.toString().toIntOrNull() ?: 4
         settings.gpuLayers = findViewById<EditText>(R.id.gpuLayers).text.toString().toIntOrNull() ?: 0
         settings.screenshotsEnabled = findViewById<CheckBox>(R.id.screenshotsEnabled).isChecked
+        settings.chatHeadSizeDp = 28 + findViewById<SeekBar>(R.id.chatHeadSize).progress
+        CtrlApp.instance.runtime.overlay.applyBubbleSize()
         settings.maxSteps = findViewById<EditText>(R.id.maxSteps).text.toString().toIntOrNull() ?: 12
         settings.sparseThreshold = findViewById<EditText>(R.id.sparseThreshold).text.toString().toIntOrNull() ?: 6
         applyChatHead(findViewById<CheckBox>(R.id.chatHeadEnabled).isChecked)

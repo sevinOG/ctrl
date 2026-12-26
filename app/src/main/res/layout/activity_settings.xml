@@ -174,6 +174,21 @@
             android:text="Show chat head"
             android:textColor="@color/ctrl_text" />
 
+        <TextView
+            android:id="@+id/chatHeadSizeLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="8dp"
+            android:text="Chat head size: 34dp"
+            android:textColor="@color/ctrl_text" />
+
+        <SeekBar
+            android:id="@+id/chatHeadSize"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="28"
+            android:progress="6" />
+
         <EditText
             android:id="@+id/maxSteps"
             android:layout_width="match_parent"

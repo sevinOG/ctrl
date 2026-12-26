@@ -48,7 +48,7 @@ class MainActivity : AppCompatActivity() {
             setChatHeadVisible(checked)
         }
         findViewById<Button>(R.id.btnStop).setOnClickListener {
-            CtrlApp.instance.runtime.agent.stop()
+            CtrlApp.instance.runtime.agent.stop("stopped: user", "stopped: user")
         }
         findViewById<Button>(R.id.btnClearChat).setOnClickListener {
             CtrlApp.instance.runtime.clearChat()

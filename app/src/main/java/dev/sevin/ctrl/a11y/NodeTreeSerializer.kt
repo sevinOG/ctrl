@@ -49,6 +49,7 @@ object NodeTreeSerializer {
     fun isMeaningful(node: RawNode): Boolean {
         if (!node.text.isNullOrBlank()) return true
         if (!node.contentDescription.isNullOrBlank()) return true
+        if (!node.hint.isNullOrBlank()) return true
         if (node.clickable || node.editable || node.scrollable || node.focused) return true
         if (node.checked != null) return true
         if (node.password) return true
@@ -58,6 +59,7 @@ object NodeTreeSerializer {
     private fun isMeaningful(node: IndexedNode): Boolean {
         if (!node.text.isNullOrBlank()) return true
         if (!node.contentDescription.isNullOrBlank()) return true
+        if (!node.hint.isNullOrBlank()) return true
         if (node.clickable || node.editable || node.scrollable || node.focused) return true
         if (node.checked != null) return true
         if (node.password) return true
@@ -86,6 +88,7 @@ object NodeTreeSerializer {
                     text = clip(node.text),
                     contentDescription = clip(node.contentDescription),
                     viewId = clip(node.viewId, 60),
+                    hint = clip(node.hint),
                     bounds = node.bounds,
                     clickable = node.clickable,
                     editable = node.editable,
@@ -119,6 +122,7 @@ object NodeTreeSerializer {
         node.text?.let { sb.append(",\"t\":").append(quote(it)) }
         node.contentDescription?.let { sb.append(",\"d\":").append(quote(it)) }
         node.viewId?.let { sb.append(",\"v\":").append(quote(it)) }
+        node.hint?.let { sb.append(",\"h\":").append(quote(it)) }
         sb.append(",\"b\":[").append(node.bounds.left).append(',')
             .append(node.bounds.top).append(',')
             .append(node.bounds.right).append(',')
