@@ -74,6 +74,17 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnPickGguf).setOnClickListener {
             pickGguf.launch(arrayOf("*/*"))
         }
+        findViewById<View>(R.id.btnModels).setOnClickListener {
+            startActivity(android.content.Intent(this, ModelDownloadActivity::class.java))
+        }
+        val backendSpinner = findViewById<Spinner>(R.id.backendSpinner)
+        backendSpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            listOf("vulkan", "cpu"),
+        )
+        backendSpinner.setSelection(if (settings.localBackend == "cpu") 1 else 0)
+        findViewById<View>(R.id.btnBenchmark).setOnClickListener { runBenchmark() }
         findViewById<SeekBar>(R.id.maxSteps).setOnSeekBarChangeListener(
             object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -147,6 +158,8 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<EditText>(R.id.ctxSize).setText(settings.contextSize.toString())
         findViewById<EditText>(R.id.threads).setText(settings.threads.toString())
         findViewById<EditText>(R.id.gpuLayers).setText(settings.gpuLayers.toString())
+        findViewById<Spinner>(R.id.backendSpinner).setSelection(if (settings.localBackend == "cpu") 1 else 0)
+        findViewById<CheckBox>(R.id.fallbackToLocal).isChecked = settings.fallbackToLocal
         findViewById<CheckBox>(R.id.screenshotsEnabled).isChecked = settings.screenshotsEnabled
         findViewById<CheckBox>(R.id.autoApproveActions).isChecked = settings.autoApproveActions
         findViewById<CheckBox>(R.id.autoApprovePayments).isChecked = settings.autoApprovePayments
@@ -173,9 +186,11 @@ class SettingsActivity : AppCompatActivity() {
         val manual = findViewById<EditText>(R.id.manualModel).text.toString().trim()
         val model = manual.ifBlank { spinnerModel.orEmpty() }
         if (provider != ProviderId.LOCAL) settings.setModel(provider, model)
-        settings.contextSize = findViewById<EditText>(R.id.ctxSize).text.toString().toIntOrNull() ?: 2048
+        settings.contextSize = findViewById<EditText>(R.id.ctxSize).text.toString().toIntOrNull() ?: 4096
         settings.threads = findViewById<EditText>(R.id.threads).text.toString().toIntOrNull() ?: 4
-        settings.gpuLayers = findViewById<EditText>(R.id.gpuLayers).text.toString().toIntOrNull() ?: 0
+        settings.gpuLayers = findViewById<EditText>(R.id.gpuLayers).text.toString().toIntOrNull() ?: 99
+        settings.localBackend = findViewById<Spinner>(R.id.backendSpinner).selectedItem as? String ?: "vulkan"
+        settings.fallbackToLocal = findViewById<CheckBox>(R.id.fallbackToLocal).isChecked
         settings.screenshotsEnabled = findViewById<CheckBox>(R.id.screenshotsEnabled).isChecked
         settings.autoApproveActions = findViewById<CheckBox>(R.id.autoApproveActions).isChecked
         settings.autoApprovePayments = findViewById<CheckBox>(R.id.autoApprovePayments).isChecked
@@ -190,7 +205,15 @@ class SettingsActivity : AppCompatActivity() {
     private fun applyChatHead(visible: Boolean) {
         val runtime = CtrlApp.instance.runtime
         if (visible) {
-            if (!android.provider.Settings.canDrawOverlays(this)) return
+            if (!android.provider.Settings.canDrawOverlays(this)) {
+                startActivity(
+                    android.content.Intent(
+                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:$packageName"),
+                    ),
+                )
+                return
+            }
             runtime.settings.chatHeadVisible = true
             dev.sevin.ctrl.service.CtrlForegroundService.start(
                 this,
@@ -271,6 +294,36 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+    }
+
+    private fun runBenchmark() {
+        save()
+        val statsView = findViewById<TextView>(R.id.engineStats)
+        statsView.text = "Benchmarking…"
+        lifecycleScope.launch {
+            try {
+                val runtime = CtrlApp.instance.runtime
+                withContext(Dispatchers.IO) {
+                    runtime.engines.ensureLoaded(
+                        modelUri = settings.ggufUri,
+                        contextSize = settings.contextSize,
+                        threads = settings.threads,
+                        gpuLayers = settings.gpuLayers,
+                        backend = settings.localBackend,
+                    )
+                    runtime.engines.llama.generate(
+                        dev.sevin.ctrl.inference.GenerateRequest(
+                            messages = listOf(dev.sevin.ctrl.inference.ChatTurn("user", "Reply with the word ready.")),
+                            maxTokens = 16,
+                        ),
+                    ) { }
+                }
+                val stats = runtime.engines.llama.stats()
+                statsView.text = "prompt ${"%.1f".format(stats.promptTokPerSec)} tok/s · gen ${"%.1f".format(stats.genTokPerSec)} tok/s · ${stats.backend}"
+            } catch (e: Exception) {
+                statsView.text = e.message
+            }
         }
     }
 

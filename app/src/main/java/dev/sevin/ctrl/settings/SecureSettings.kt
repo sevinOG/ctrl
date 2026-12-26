@@ -19,6 +19,18 @@ class SecureSettings(context: Context) {
         get() = prefs.getBoolean("onboarding_done", false)
         set(value) { commit(prefs.edit().putBoolean("onboarding_done", value), "onboarding_done") }
 
+    var disclosureAccepted: Boolean
+        get() = prefs.getBoolean("disclosure_accepted", false)
+        set(value) { commit(prefs.edit().putBoolean("disclosure_accepted", value), "disclosure_accepted") }
+
+    var fallbackToLocal: Boolean
+        get() = prefs.getBoolean("fallback_local", false)
+        set(value) { prefs.edit().putBoolean("fallback_local", value).apply() }
+
+    var localBackend: String
+        get() = prefs.getString("local_backend", "vulkan") ?: "vulkan"
+        set(value) { prefs.edit().putString("local_backend", value).apply() }
+
     var selectedProvider: ProviderId
         get() = ProviderId.fromStorage(prefs.getString("provider", ProviderId.WAERHOUSE.storageKey))
         set(value) { commit(prefs.edit().putString("provider", value.storageKey), "provider") }
@@ -74,7 +86,7 @@ class SecureSettings(context: Context) {
         set(value) { commit(prefs.edit().putString("gguf_uri", value), "gguf_uri") }
 
     var contextSize: Int
-        get() = prefs.getInt("ctx", 2048).coerceIn(256, 8192)
+        get() = prefs.getInt("ctx", 4096).coerceIn(256, 8192)
         set(value) { prefs.edit().putInt("ctx", value.coerceIn(256, 8192)).apply() }
 
     var threads: Int
@@ -82,7 +94,7 @@ class SecureSettings(context: Context) {
         set(value) { prefs.edit().putInt("threads", value.coerceIn(1, 16)).apply() }
 
     var gpuLayers: Int
-        get() = prefs.getInt("gpu_layers", 0).coerceIn(0, 128)
+        get() = prefs.getInt("gpu_layers", 99).coerceIn(0, 128)
         set(value) { prefs.edit().putInt("gpu_layers", value.coerceIn(0, 128)).apply() }
 
     fun apiKey(provider: ProviderId): String {

@@ -18,6 +18,7 @@ data class DiagnosticsReport(
     val lastErrors: String,
     val lastActionResult: String,
     val progress: String,
+    val inference: String = "",
 ) {
     fun render(): String = buildString {
         append("CTRL diagnostics ").append(versionName).append('\n')
@@ -38,6 +39,7 @@ data class DiagnosticsReport(
         append(" mediaProjection=").append(if (mediaProjectionReady) "ready" else "not granted")
         append('\n')
         append("progress: ").append(progress.ifBlank { "Idle" }).append('\n')
+        if (inference.isNotBlank()) append("inference: ").append(inference).append('\n')
         if (lastActionResult.isNotBlank()) {
             append("last action: ").append(lastActionResult).append('\n')
         }

@@ -106,9 +106,68 @@ class UiScreenshotTest {
         )
         write(settings, 1080, 2340, File(outDir, "ctrl_v017_settings_final.png"))
 
+        val disclosure = LayoutInflater.from(context).inflate(R.layout.activity_disclosure, null)
+        disclosure.findViewById<com.google.android.material.checkbox.MaterialCheckBox>(R.id.consentCheck).isChecked = true
+        disclosure.findViewById<View>(R.id.btnConsent).isEnabled = true
+        write(disclosure, 1080, 2340, File(outDir, "ctrl_v020_disclosure.png"))
+
+        val models = LayoutInflater.from(context).inflate(R.layout.activity_models, null)
+        val modelBar = models.findViewById<MaterialToolbar>(R.id.toolbar)
+        modelBar.setPadding(modelBar.paddingLeft, statusBar, modelBar.paddingRight, modelBar.paddingBottom)
+        val modelList = models.findViewById<LinearLayout>(R.id.modelList)
+        listOf(
+            "Qwen3 1.7B Instruct" to "Q4_K_M GGUF · about 1.1 GB · llama.cpp",
+            "Qwen2.5 3B Instruct" to "Q4_K_M GGUF · about 2.0 GB · llama.cpp",
+            "Gemma 3n E2B" to "LiteRT-LM int4 · about 3.4 GB · license on Hugging Face",
+        ).forEach { (title, subtitle) ->
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.bg_section)
+                setPadding(24, 24, 24, 24)
+            }
+            card.addView(android.widget.TextView(context).apply {
+                text = title
+                setTextColor(context.getColor(R.color.ctrl_text))
+                textSize = 16f
+            })
+            card.addView(android.widget.TextView(context).apply {
+                text = subtitle
+                setTextColor(context.getColor(R.color.ctrl_muted))
+            })
+            card.addView(android.widget.TextView(context).apply {
+                text = "Not installed"
+                setTextColor(context.getColor(R.color.ctrl_muted))
+            })
+            card.addView(com.google.android.material.button.MaterialButton(context).apply {
+                text = "Download"
+            })
+            modelList.addView(card)
+        }
+        modelList.addView(com.google.android.material.button.MaterialButton(context).apply {
+            text = "Import GGUF or LiteRT model"
+        })
+        write(models, 1080, 2340, File(outDir, "ctrl_v020_models.png"))
+
+        settings.findViewById<Spinner>(R.id.providerSpinner).adapter = ArrayAdapter(
+            context,
+            android.R.layout.simple_spinner_dropdown_item,
+            listOf("On-device"),
+        )
+        settings.findViewById<Spinner>(R.id.backendSpinner).adapter = ArrayAdapter(
+            context,
+            android.R.layout.simple_spinner_dropdown_item,
+            listOf("vulkan", "cpu"),
+        )
+        settings.findViewById<View>(R.id.localBlock).visibility = View.VISIBLE
+        settings.findViewById<View>(R.id.cloudBlock).visibility = View.GONE
+        write(settings, 1080, 2340, File(outDir, "ctrl_v020_settings_local_labeled.png"))
+
         assertTrue(File(outDir, "ctrl_v017_main_screen_final.png").length() > 1000)
         assertTrue(File(outDir, "ctrl_v017_chat_head_panel_final.png").length() > 1000)
         assertTrue(File(outDir, "ctrl_v017_settings_final.png").length() > 1000)
+        assertTrue(File(outDir, "ctrl_v020_disclosure.png").length() > 1000)
+        assertTrue(File(outDir, "ctrl_v020_models.png").length() > 1000)
+        assertTrue(File(outDir, "ctrl_v020_settings_local_labeled.png").length() > 1000)
     }
 
     private fun themed(): android.content.Context {

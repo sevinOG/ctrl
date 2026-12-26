@@ -24,6 +24,7 @@ class DiagnosticsTest {
             lastErrors = "FEED_ERROR none",
             lastActionResult = "typed and verified",
             progress = "Idle",
+            inference = "backend=vulkan loaded=true gpu_layers=99 prompt_tps=40.0 gen_tps=12.0",
         ).render()
         assertTrue(text.contains("pkg=com.discord"))
         assertTrue(text.contains("nodes=18"))
@@ -33,5 +34,6 @@ class DiagnosticsTest {
         assertTrue(text.contains("mediaProjection=not granted"))
         assertTrue(text.contains("FEED_ERROR none"))
         assertTrue(text.contains("typed and verified"))
+        assertTrue(text.contains("prompt_tps=40.0"))
     }
 }

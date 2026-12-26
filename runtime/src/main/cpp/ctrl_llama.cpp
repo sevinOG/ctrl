@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <android/log.h>
 #include <atomic>
+#include <chrono>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -18,6 +19,11 @@ static llama_model * g_model = nullptr;
 static llama_context * g_ctx = nullptr;
 static std::atomic<bool> g_stop{false};
 static bool g_backend_ready = false;
+static int g_gpu_layers = 0;
+static double g_prompt_tps = 0;
+static double g_gen_tps = 0;
+static int g_prompt_tokens = 0;
+static int g_gen_tokens = 0;
 
 static long read_rss_bytes() {
     FILE * f = fopen("/proc/self/statm", "r");
@@ -67,7 +73,8 @@ Java_dev_sevin_ctrl_inference_LlamaNative_nativeLoad(
         return JNI_FALSE;
     }
     llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx = nCtx > 0 ? (uint32_t) nCtx : 2048;
+    cparams.n_ctx = nCtx > 0 ? (uint32_t) nCtx : 4096;
+    cparams.n_batch = 256;
     cparams.n_threads = nThreads > 0 ? nThreads : 4;
     cparams.n_threads_batch = cparams.n_threads;
     g_ctx = llama_init_from_model(g_model, cparams);
@@ -77,6 +84,7 @@ Java_dev_sevin_ctrl_inference_LlamaNative_nativeLoad(
         LOGE("failed to create context");
         return JNI_FALSE;
     }
+    g_gpu_layers = nGpuLayers;
     LOGI("model loaded ctx=%u threads=%d gpu_layers=%d", cparams.n_ctx, cparams.n_threads, nGpuLayers);
     return JNI_TRUE;
 }
@@ -104,6 +112,16 @@ Java_dev_sevin_ctrl_inference_LlamaNative_nativeRssBytes(JNIEnv *, jobject) {
 }
 
 extern "C" JNIEXPORT jstring JNICALL
+Java_dev_sevin_ctrl_inference_LlamaNative_nativeBackendInfo(JNIEnv * env, jobject) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    char buf[256];
+    snprintf(buf, sizeof(buf),
+             "gpu_layers=%d prompt_tps=%.2f gen_tps=%.2f prompt_tokens=%d gen_tokens=%d",
+             g_gpu_layers, g_prompt_tps, g_gen_tps, g_prompt_tokens, g_gen_tokens);
+    return env->NewStringUTF(buf);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
 Java_dev_sevin_ctrl_inference_LlamaNative_nativeGenerate(
         JNIEnv * env, jobject, jstring jprompt, jstring jgrammar,
         jint maxTokens, jfloat temperature, jobject callback) {
@@ -113,34 +131,48 @@ Java_dev_sevin_ctrl_inference_LlamaNative_nativeGenerate(
     }
     g_stop.store(false);
 
-    const char * prompt = env->GetStringUTFChars(jprompt, nullptr);
+    const char * prompt_c = env->GetStringUTFChars(jprompt, nullptr);
+    std::string prompt = prompt_c ? prompt_c : "";
+    env->ReleaseStringUTFChars(jprompt, prompt_c);
+    // Kotlin formats ChatML. Do not wrap the whole prompt again.
+
     const llama_vocab * vocab = llama_model_get_vocab(g_model);
-    const int n_prompt_max = (int) strlen(prompt) + 8;
-    std::vector<llama_token> tokens(n_prompt_max);
-    int n_tokens = llama_tokenize(vocab, prompt, (int32_t) strlen(prompt),
+    int n_needed = llama_tokenize(vocab, prompt.c_str(), (int32_t) prompt.size(), nullptr, 0, true, true);
+    if (n_needed < 0) n_needed = -n_needed;
+    std::vector<llama_token> tokens(n_needed + 8);
+    int n_tokens = llama_tokenize(vocab, prompt.c_str(), (int32_t) prompt.size(),
                                   tokens.data(), (int32_t) tokens.size(), true, true);
-    env->ReleaseStringUTFChars(jprompt, prompt);
     if (n_tokens < 0) {
-        tokens.resize(-n_tokens);
-        // retry omitted; fail closed
         return env->NewStringUTF("");
     }
     tokens.resize(n_tokens);
 
     llama_memory_clear(llama_get_memory(g_ctx), true);
 
+    const int n_batch = 256;
     llama_batch_ext * batch = llama_batch_ext_init(g_ctx);
-    for (int i = 0; i < n_tokens; ++i) {
-        int idx = llama_batch_ext_add_token(batch, 0, tokens[i]);
-        if (idx < 0) break;
-        llama_pos pos = i;
-        llama_batch_ext_set_pos(batch, idx, &pos);
-        llama_batch_ext_set_output_logits(batch, idx, i == n_tokens - 1);
+    auto prompt_start = std::chrono::steady_clock::now();
+    for (int i = 0; i < n_tokens; ) {
+        llama_batch_ext_clear(batch);
+        int chunk = n_tokens - i;
+        if (chunk > n_batch) chunk = n_batch;
+        for (int j = 0; j < chunk; ++j) {
+            int idx = llama_batch_ext_add_token(batch, 0, tokens[i + j]);
+            if (idx < 0) break;
+            llama_pos pos = i + j;
+            llama_batch_ext_set_pos(batch, idx, &pos);
+            llama_batch_ext_set_output_logits(batch, idx, (i + j) == n_tokens - 1);
+        }
+        if (llama_process(g_ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+            llama_batch_ext_free(batch);
+            return env->NewStringUTF("");
+        }
+        i += chunk;
     }
-    if (llama_process(g_ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
-        llama_batch_ext_free(batch);
-        return env->NewStringUTF("");
-    }
+    auto prompt_end = std::chrono::steady_clock::now();
+    double prompt_s = std::chrono::duration<double>(prompt_end - prompt_start).count();
+    g_prompt_tokens = n_tokens;
+    g_prompt_tps = prompt_s > 0 ? n_tokens / prompt_s : 0;
 
     llama_sampler_chain_params sparams = llama_sampler_chain_default_params();
     llama_sampler * smpl = llama_sampler_chain_init(sparams);
@@ -161,6 +193,8 @@ Java_dev_sevin_ctrl_inference_LlamaNative_nativeGenerate(
     std::string out;
     llama_pos n_past = n_tokens;
     const int limit = maxTokens > 0 ? maxTokens : 256;
+    int generated = 0;
+    auto gen_start = std::chrono::steady_clock::now();
     for (int i = 0; i < limit; ++i) {
         if (g_stop.load()) break;
         llama_token tok = llama_sampler_sample(smpl, g_ctx, -1);
@@ -181,8 +215,13 @@ Java_dev_sevin_ctrl_inference_LlamaNative_nativeGenerate(
         llama_batch_ext_set_pos(batch, idx, &n_past);
         llama_batch_ext_set_output_logits(batch, idx, true);
         n_past += 1;
+        generated++;
         if (llama_process(g_ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) break;
     }
+    auto gen_end = std::chrono::steady_clock::now();
+    double gen_s = std::chrono::duration<double>(gen_end - gen_start).count();
+    g_gen_tokens = generated;
+    g_gen_tps = gen_s > 0 ? generated / gen_s : 0;
 
     llama_sampler_free(smpl);
     llama_batch_ext_free(batch);

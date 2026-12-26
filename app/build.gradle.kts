@@ -3,9 +3,6 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val llamaVulkan = (findProperty("ctrl.llama.vulkan") as String?)?.toBoolean() ?: false
-val llamaOpencl = (findProperty("ctrl.llama.opencl") as String?)?.toBoolean() ?: false
-
 android {
     namespace = "dev.sevin.ctrl"
     compileSdk = 35
@@ -15,23 +12,12 @@ android {
         applicationId = "dev.sevin.ctrl"
         minSdk = 28
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.1.7"
+        versionCode = 9
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
-        }
-
-        externalNativeBuild {
-            cmake {
-                arguments += listOf(
-                    "-DANDROID_STL=c++_shared",
-                    "-DCTRL_LLAMA_VULKAN=${if (llamaVulkan) "ON" else "OFF"}",
-                    "-DCTRL_LLAMA_OPENCL=${if (llamaOpencl) "ON" else "OFF"}",
-                )
-                cppFlags += listOf("-std=c++17", "-O3")
-            }
         }
     }
 
@@ -57,13 +43,6 @@ android {
         jvmTarget = "17"
     }
 
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
-        }
-    }
-
     packaging {
         jniLibs {
             useLegacyPackaging = true
@@ -86,6 +65,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.security:security-crypto:1.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation(project(":runtime"))
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     testImplementation("junit:junit:4.13.2")

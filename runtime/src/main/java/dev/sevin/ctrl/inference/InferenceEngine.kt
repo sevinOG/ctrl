@@ -2,9 +2,10 @@ package dev.sevin.ctrl.inference
 
 data class EngineLoadConfig(
     val modelPath: String,
-    val contextSize: Int = 2048,
+    val contextSize: Int = 4096,
     val threads: Int = 4,
     val gpuLayers: Int = 0,
+    val backend: String = "cpu",
 )
 
 data class ChatTurn(
@@ -33,6 +34,8 @@ data class EngineStats(
     val contextSize: Int = 0,
     val threads: Int = 0,
     val gpuLayers: Int = 0,
+    val promptTokPerSec: Double = 0.0,
+    val genTokPerSec: Double = 0.0,
 )
 
 /**

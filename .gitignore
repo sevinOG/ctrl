@@ -3,6 +3,8 @@
 build/
 app/build/
 app/.cxx/
+runtime/build/
+runtime/.cxx/
 local.properties
 *.iml
 .idea/

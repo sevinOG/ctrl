@@ -9,6 +9,10 @@ class RunReport {
     private val slowActions = mutableListOf<String>()
     private val recoveries = mutableListOf<String>()
     private val notes = mutableListOf<String>()
+    var promptTokPerSec: Double = 0.0
+        private set
+    var genTokPerSec: Double = 0.0
+        private set
 
     fun reset() {
         stepsUsed = 0
@@ -17,6 +21,13 @@ class RunReport {
         slowActions.clear()
         recoveries.clear()
         notes.clear()
+        promptTokPerSec = 0.0
+        genTokPerSec = 0.0
+    }
+
+    fun inference(promptTps: Double, genTps: Double) {
+        promptTokPerSec = promptTps
+        genTokPerSec = genTps
     }
 
     fun countStep() {
@@ -48,6 +59,10 @@ class RunReport {
         append("Run report\n")
         append("stop: ").append(stopReason.ifBlank { "done" }).append('\n')
         append("steps used: ").append(stepsUsed).append('\n')
+        if (promptTokPerSec > 0 || genTokPerSec > 0) {
+            append("tok/s: prompt ").append("%.1f".format(promptTokPerSec))
+            append(" gen ").append("%.1f".format(genTokPerSec)).append('\n')
+        }
         append("retries: ").append(retries).append('\n')
         append("failures: ").append(if (failures.isEmpty()) "none" else failures.joinToString("; ")).append('\n')
         append("slow actions: ").append(if (slowActions.isEmpty()) "none" else slowActions.joinToString("; ")).append('\n')

@@ -6,7 +6,6 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
-import dev.sevin.ctrl.settings.SecureSettings
 import java.io.File
 
 class EngineManager(private val context: Context) {
@@ -21,14 +20,26 @@ class EngineManager(private val context: Context) {
     private val handler = Handler(Looper.getMainLooper())
     private var idleUnload: Runnable? = null
     private var ggufFd: ParcelFileDescriptor? = null
+    @Volatile
+    private var holdWarm = false
 
     fun onLowMemory(level: Int) {
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && !holdWarm) {
             Thread { kotlinx.coroutines.runBlocking { llama.unload() } }.start()
         }
     }
 
+    fun setHoldWarm(hold: Boolean) {
+        holdWarm = hold
+        if (hold) {
+            idleUnload?.let { handler.removeCallbacks(it) }
+        } else {
+            touch()
+        }
+    }
+
     fun touch() {
+        if (holdWarm) return
         idleUnload?.let { handler.removeCallbacks(it) }
         val task = Runnable {
             Thread { kotlinx.coroutines.runBlocking { llama.unload() } }.start()
@@ -37,27 +48,36 @@ class EngineManager(private val context: Context) {
         handler.postDelayed(task, IDLE_MS)
     }
 
-    suspend fun ensureLoaded(settings: SecureSettings) {
-        val uri = settings.ggufUri
-        if (uri.isBlank()) throw IllegalStateException("Pick a GGUF file in Settings")
-        val path = resolveGgufPath(uri)
-        llama.load(
-            EngineLoadConfig(
-                modelPath = path,
-                contextSize = settings.contextSize,
-                threads = settings.threads,
-                gpuLayers = settings.gpuLayers,
-            ),
+    suspend fun ensureLoaded(
+        modelUri: String,
+        contextSize: Int,
+        threads: Int,
+        gpuLayers: Int,
+        backend: String,
+    ) {
+        if (modelUri.isBlank()) throw IllegalStateException("Download or import a model first")
+        val path = resolveModelPath(modelUri)
+        val want = EngineLoadConfig(
+            modelPath = path,
+            contextSize = contextSize,
+            threads = threads,
+            gpuLayers = gpuLayers,
+            backend = backend,
         )
+        if (llama.isLoaded && llama.matches(want)) {
+            touch()
+            return
+        }
+        llama.load(want)
         touch()
     }
 
-    private fun resolveGgufPath(uriString: String): String {
+    fun resolveModelPath(uriString: String): String {
         if (uriString.startsWith("/")) return uriString
         val uri = Uri.parse(uriString)
         ggufFd?.close()
         val pfd = context.contentResolver.openFileDescriptor(uri, "r")
-            ?: throw IllegalStateException("Cannot open GGUF")
+            ?: throw IllegalStateException("Cannot open model")
         ggufFd = pfd
         val proc = "/proc/self/fd/${pfd.fd}"
         if (File(proc).exists()) return proc
@@ -71,4 +91,13 @@ class EngineManager(private val context: Context) {
     companion object {
         const val IDLE_MS = 90_000L
     }
+}
+
+fun LlamaCppEngine.matches(want: EngineLoadConfig): Boolean {
+    val stats = stats()
+    val wantGpu = if (want.backend == "cpu") 0 else want.gpuLayers.let { if (it > 0) it else 99 }
+    return stats.loaded &&
+        stats.contextSize == want.contextSize &&
+        stats.threads == want.threads &&
+        stats.gpuLayers == wantGpu
 }

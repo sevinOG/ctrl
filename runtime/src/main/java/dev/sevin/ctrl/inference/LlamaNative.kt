@@ -27,6 +27,7 @@ internal object LlamaNative {
     ): String
     external fun nativeStop()
     external fun nativeRssBytes(): Long
+    external fun nativeBackendInfo(): String
 
     fun interface TokenCallback {
         fun onToken(piece: String)

@@ -13,6 +13,7 @@ class RunReportTest {
         report.failure("tap 3 -> tap failed")
         report.slow("open Chrome 4200ms")
         report.recovery("SystemUI-only feed; sending BACK then HOME")
+        report.inference(42.0, 11.5)
         val text = report.render("stopped: max steps", "still on launcher")
         assertTrue(text.contains("steps used: 2"))
         assertTrue(text.contains("retries: 1"))
@@ -20,5 +21,6 @@ class RunReportTest {
         assertTrue(text.contains("4200ms"))
         assertTrue(text.contains("SystemUI-only"))
         assertTrue(text.contains("stuck: still on launcher"))
+        assertTrue(text.contains("tok/s: prompt 42.0 gen 11.5"))
     }
 }

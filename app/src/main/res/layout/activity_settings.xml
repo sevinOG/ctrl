@@ -141,11 +141,37 @@
                         android:textColor="@color/ctrl_muted" />
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnPickGguf"
+                        android:id="@+id/btnModels"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Pick GGUF from storage" />
+                        android:text="Download or import a model" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPickGguf"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Import GGUF" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingTop="8dp"
+                        android:text="Backend"
+                        android:textColor="@color/ctrl_muted" />
+
+                    <Spinner
+                        android:id="@+id/backendSpinner"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingTop="8dp"
+                        android:text="Context size"
+                        android:textColor="@color/ctrl_muted" />
 
                     <EditText
                         android:id="@+id/ctxSize"
@@ -153,8 +179,15 @@
                         android:layout_height="wrap_content"
                         android:hint="Context size"
                         android:inputType="number"
-                        android:text="2048"
+                        android:text="4096"
                         android:textColor="@color/ctrl_text" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingTop="8dp"
+                        android:text="Threads"
+                        android:textColor="@color/ctrl_muted" />
 
                     <EditText
                         android:id="@+id/threads"
@@ -165,14 +198,28 @@
                         android:text="4"
                         android:textColor="@color/ctrl_text" />
 
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingTop="8dp"
+                        android:text="GPU layers (0 = CPU)"
+                        android:textColor="@color/ctrl_muted" />
+
                     <EditText
                         android:id="@+id/gpuLayers"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:hint="GPU layers (0 = CPU)"
                         android:inputType="number"
-                        android:text="0"
+                        android:text="99"
                         android:textColor="@color/ctrl_text" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnBenchmark"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Benchmark" />
 
                     <TextView
                         android:id="@+id/engineStats"
@@ -198,6 +245,13 @@
                 android:background="@drawable/bg_section"
                 android:orientation="vertical"
                 android:padding="12dp">
+
+                <com.google.android.material.checkbox.MaterialCheckBox
+                    android:id="@+id/fallbackToLocal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Fall back to on-device when the selected provider is unreachable"
+                    android:textColor="@color/ctrl_text" />
 
                 <com.google.android.material.checkbox.MaterialCheckBox
                     android:id="@+id/screenshotsEnabled"
