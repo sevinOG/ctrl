@@ -12,7 +12,7 @@ object ProviderParsers {
 
     fun validateConfig(config: ProviderConfig): String? {
         return when (config.provider) {
-            ProviderId.LOCAL -> if (config.ggufUri.isBlank()) "Pick a GGUF file" else null
+            ProviderId.LOCAL -> if (config.ggufUri.isBlank()) "Download or import an on-device model" else null
             ProviderId.WAERHOUSE -> {
                 if (config.baseUrl.isBlank()) "Enter the Waerhouse / llama-server base URL"
                 else if (!isAllowedBackendUrl(config.baseUrl)) {

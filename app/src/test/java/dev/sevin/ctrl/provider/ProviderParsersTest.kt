@@ -28,7 +28,7 @@ class ProviderParsersTest {
             ProviderParsers.validateConfig(ProviderConfig(ProviderId.WAERHOUSE)),
         )
         assertEquals(
-            "Pick a GGUF file",
+            "Download or import an on-device model",
             ProviderParsers.validateConfig(ProviderConfig(ProviderId.LOCAL)),
         )
         assertEquals(

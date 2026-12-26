@@ -31,6 +31,11 @@ class OnboardingActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val rerun = intent?.getBooleanExtra(EXTRA_RERUN, false) == true
+        if (!CtrlApp.instance.runtime.settings.disclosureAccepted) {
+            startActivity(Intent(this, DisclosureActivity::class.java))
+            finish()
+            return
+        }
         if (CtrlApp.instance.runtime.settings.onboardingDone && !rerun) {
             startActivity(Intent(this, MainActivity::class.java))
             finish()

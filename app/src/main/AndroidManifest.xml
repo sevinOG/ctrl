@@ -45,7 +45,7 @@
         android:usesCleartextTraffic="true">
 
         <activity
-            android:name=".ui.OnboardingActivity"
+            android:name=".ui.DisclosureActivity"
             android:exported="true"
             android:launchMode="singleTop">
             <intent-filter>
@@ -53,6 +53,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".ui.OnboardingActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
+        <activity
+            android:name=".ui.ModelDownloadActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.SettingsActivity" />
 
         <activity
             android:name=".ui.MainActivity"

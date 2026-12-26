@@ -16,6 +16,8 @@ import dev.sevin.ctrl.inference.ChatTurn
 import dev.sevin.ctrl.inference.GenerateEvent
 import dev.sevin.ctrl.inference.GenerateRequest
 import dev.sevin.ctrl.inference.LlamaCppEngine
+import dev.sevin.ctrl.inference.LocalFeedTrim
+import dev.sevin.ctrl.inference.LocalPrompt
 import dev.sevin.ctrl.provider.ProviderId
 import dev.sevin.ctrl.provider.ProviderParsers
 import kotlinx.coroutines.CancellationException
@@ -100,6 +102,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         pauseFlag.set(false)
         awaitingContinue = false
         runtime.engines.llama.stop()
+        runtime.engines.setHoldWarm(false)
         confirmWait?.complete(false)
         job?.cancel()
         try {
@@ -153,6 +156,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
             runReport.note("resumed existing context")
         }
         runtime.beginRunPower()
+        runtime.engines.setHoldWarm(true)
         runtime.overlay.setAgentMode(true)
         job = scope.launch { runLoop() }
     }
@@ -415,6 +419,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
             lastStopReason = stopReason
             runtime.overlay.setAgentMode(false)
             if (!awaitingContinue) {
+                runtime.engines.setHoldWarm(false)
                 runtime.endRunPower(stopReason)
                 try {
                     runtime.runStore.markIdle()
@@ -458,29 +463,74 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         imageB64: String?,
         device: DeviceState,
     ): ParsedTurn {
-        val system = SYSTEM_PROMPT
         val history = runtime.messages.takeLast(16)
         if (provider == ProviderId.LOCAL) {
-            runtime.engines.ensureLoaded(runtime.settings)
-            runtime.engines.touch()
-            val messages = mutableListOf(ChatTurn("system", system))
-            history.forEach { messages += ChatTurn(it.role, it.text) }
-            messages += ChatTurn(
-                "user",
-                "REQUEST:\n$currentRequest\n${device.render()}\nFEED:\n$feedJson\n$feedNote\n${actionContext()}Reply with one JSON tool call, or a JSON array of up to 5 tool calls. Prefer open_url, download_url, launch_app, scroll_to, and wait_for over tapping through UIs. Use reply or done for questions that need no phone action.",
-            )
-            val out = StringBuilder()
-            runtime.engines.llama.generate(
-                GenerateRequest(messages, grammar = LlamaCppEngine.TOOL_GRAMMAR, maxTokens = 256),
-            ) { event ->
-                when (event) {
-                    is GenerateEvent.Token -> out.append(event.text)
-                    is GenerateEvent.Completed -> if (out.isEmpty()) out.append(event.text)
-                    is GenerateEvent.Failed -> throw IllegalStateException(event.message)
-                }
-            }
-            return ToolCallParser.parseContent(out.toString())
+            return completeLocal(feedJson, feedNote, device, history)
         }
+
+        try {
+            return completeCloud(feedJson, feedNote, imageB64, device, history)
+        } catch (e: Exception) {
+            val settings = runtime.settings
+            if (settings.fallbackToLocal && settings.ggufUri.isNotBlank()) {
+                runReport.note("fell back to on-device: ${e.message}")
+                runtime.append("system", "Provider unreachable; falling back to on-device.")
+                return completeLocal(feedJson, feedNote, device, history)
+            }
+            throw e
+        }
+    }
+
+    private suspend fun completeLocal(
+        feedJson: String,
+        feedNote: String,
+        device: DeviceState,
+        history: List<dev.sevin.ctrl.ChatMessage>,
+    ): ParsedTurn {
+        val settings = runtime.settings
+        runtime.engines.ensureLoaded(
+            modelUri = settings.ggufUri,
+            contextSize = settings.contextSize,
+            threads = settings.threads,
+            gpuLayers = settings.gpuLayers,
+            backend = settings.localBackend,
+        )
+        runtime.engines.touch()
+        val messages = mutableListOf(ChatTurn("system", LocalPrompt.SYSTEM))
+        history.takeLast(6).forEach { messages += ChatTurn(it.role, it.text) }
+        messages += ChatTurn(
+            "user",
+            LocalPrompt.userTurn(
+                currentRequest,
+                device.render(),
+                LocalFeedTrim.trim(feedJson),
+                feedNote,
+                actionContext(),
+            ),
+        )
+        val out = StringBuilder()
+        runtime.engines.llama.generate(
+            GenerateRequest(messages, grammar = LlamaCppEngine.TOOL_GRAMMAR, maxTokens = 192),
+        ) { event ->
+            when (event) {
+                is GenerateEvent.Token -> out.append(event.text)
+                is GenerateEvent.Completed -> if (out.isEmpty()) out.append(event.text)
+                is GenerateEvent.Failed -> throw IllegalStateException(event.message)
+            }
+        }
+        val stats = runtime.engines.llama.stats()
+        runReport.inference(stats.promptTokPerSec, stats.genTokPerSec)
+        return ToolCallParser.parseContent(out.toString())
+    }
+
+    private fun completeCloud(
+        feedJson: String,
+        feedNote: String,
+        imageB64: String?,
+        device: DeviceState,
+        history: List<dev.sevin.ctrl.ChatMessage>,
+    ): ParsedTurn {
+        val system = SYSTEM_PROMPT
 
         val messages = JSONArray()
         messages.put(JSONObject().put("role", "system").put("content", system))
@@ -848,7 +898,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         val a11y = CtrlAccessibilityService.instance
         val feed = runtime.feed
         val report = DiagnosticsReport(
-            versionName = "0.1.7",
+            versionName = "0.2.0",
             feedPackage = feed.packageName.ifBlank { "unknown" },
             feedNodes = feed.nodes.size,
             feedMeaningful = feed.meaningfulCount,
@@ -865,6 +915,9 @@ class AgentLoop(private val runtime: CtrlRuntime) {
             lastErrors = runtime.log.lastLines(12),
             lastActionResult = lastActionResult,
             progress = runtime.progress,
+            inference = runtime.engines.llama.stats().let { stats ->
+                "backend=${stats.backend} loaded=${stats.loaded} gpu_layers=${stats.gpuLayers} prompt_tps=${"%.1f".format(stats.promptTokPerSec)} gen_tps=${"%.1f".format(stats.genTokPerSec)}"
+            },
         )
         return report.render()
     }

@@ -1,6 +1,6 @@
 # CTRL
 
-CTRL v0.1.7 is a native Android app that lets you chat with a model that operates the phone through Accessibility. It does not use root.
+CTRL v0.2.0 is a native Android app that lets you chat with a model that operates the phone through Accessibility. It does not use root.
 
 Package: `dev.sevin.ctrl`  
 minSdk 28 · targetSdk 35 · Kotlin · Gradle
@@ -36,7 +36,7 @@ Settings (and the chat-head quick switch) can use:
 | Groq | API key | `https://api.groq.com/openai/v1` |
 | OpenRouter | API key | Key check uses `GET /api/v1/key`. The public `/models` list is not treated as success. |
 | Waerhouse / local PC | optional key | Custom OpenAI-compatible base URL. Plain HTTP to Tailscale `100.x` and `*.ts.net` is allowed. |
-| Local (on-device) | none | User-picked GGUF via SAF. No models are bundled. |
+| On-device | none | llama.cpp GGUF in app-private storage. Download a recommended model or import a file. No models are bundled. |
 
 API keys are stored in `EncryptedSharedPreferences`. Defaults are empty.
 
@@ -46,14 +46,14 @@ Vision screenshots are sent only when screenshots are enabled **and** the select
 
 Local inference sits behind `InferenceEngine` (`load` / `unload`, streaming generate, optional JSON grammar, memory/thermal stats).
 
-v0.1 implements llama.cpp over JNI/NDK for `arm64-v8a`, CPU by default. Optional Gradle flags:
+v0.2.0 builds llama.cpp in the shared `:runtime` module for `arm64-v8a` with `armv8.2-a+fp16+dotprod+i8mm` and KleidiAI. Vulkan is on by default, with CPU fallback if GPU load fails. OpenCL stays off unless the Adreno SDK is present:
 
 ```bash
-./gradlew assembleDebug -Pctrl.llama.vulkan=true
+./gradlew assembleDebug -Pctrl.llama.vulkan=false
 ./gradlew assembleDebug -Pctrl.llama.opencl=true
 ```
 
-Settings: context size, threads, GPU layers. The model unloads after idle time and on low memory.
+Settings: local model, backend, context size, threads, GPU layers, and a Benchmark button. The model stays loaded for the duration of a run, then unloads after idle time and on low memory.
 
 Stubs only (not implemented): MediaPipe / LiteRT-LM, MLC, Qualcomm QNN/NPU. A Shizuku shell backend interface is present and unimplemented.
 
@@ -72,6 +72,8 @@ If the submodule is missing:
 ```bash
 git submodule update --init --recursive
 ```
+
+The first Vulkan configure downloads Khronos Vulkan-Headers, because the NDK headers are too old for this llama.cpp backend and do not include `vulkan.hpp`.
 
 3. Build:
 
@@ -101,7 +103,7 @@ The key is optional. Cleartext HTTP is enabled so those Tailscale hosts work. Pr
 
 ### Local GGUF
 
-Choose **Local (on-device)**, pick a `.gguf` file, set context/threads/GPU layers, and save. First load can take a while and needs enough free RAM for the model.
+Choose **On-device**, open **Download or import a model**, and pick Qwen3 1.7B or Qwen2.5 3B. The shared `:runtime` module builds llama.cpp for arm64 with dotprod, i8mm, and KleidiAI, plus a Vulkan backend and CPU fallback. Default context is 4096. Settings has a backend picker and a Benchmark button that reports prompt and generation tok/s. **Fall back to on-device when the selected provider is unreachable** is optional. First launch shows a disclosure screen; accessibility, overlay, notifications, and screenshots are requested when you use those features. See `PRIVACY.md` and `STORE_NOTES.md`.
 
 ## Limitations
 
@@ -111,7 +113,7 @@ Choose **Local (on-device)**, pick a `.gguf` file, set context/threads/GPU layer
 - Screenshot capture keeps one MediaProjection VirtualDisplay alive after consent. Android 14+ allows `createVirtualDisplay` only once per token. If the projection dies, CTRL asks for re-consent instead of crashing.
 - After a crash, the next launch shows a banner with View / Copy / Share. Settings also has Copy debug log. Crash files live in `filesDir/crash/last_crash.txt`.
 - Accessibility cannot grant itself. Restricted settings on Android 13+ must be allowed manually for sideloaded APKs.
-- On-device llama.cpp is CPU-first in the default build. Vulkan/OpenCL need the optional flags and a device that actually supports those backends.
+- On-device llama.cpp uses Vulkan when the phone GPU can load it, otherwise CPU. OpenCL needs the optional flag and the Adreno SDK. LiteRT-LM / Gemma 3n is listed for import; the LiteRT runtime is not linked in this build.
 - No Shizuku, no root, no bundled models.
 
 ## Tests

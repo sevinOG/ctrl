@@ -24,8 +24,23 @@ set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
 set(GGML_CCACHE OFF CACHE BOOL "" FORCE)
 
+# Galaxy S26-class arm64: i8mm + dotprod, with KleidiAI kernels when the fetch succeeds.
+set(GGML_CPU_ARM_ARCH "armv8.2-a+fp16+dotprod+i8mm" CACHE STRING "" FORCE)
+set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
+
 if(CTRL_LLAMA_VULKAN)
     set(GGML_VULKAN ON CACHE BOOL "" FORCE)
+    # NDK 27 ships Vulkan 1.3 headers (VK_HEADER_VERSION 275) and no vulkan.hpp.
+    # llama.cpp's Vulkan backend needs newer headers plus the C++ bindings.
+    include(FetchContent)
+    FetchContent_Declare(
+        ctrl_vulkan_headers
+        GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Headers.git
+        GIT_TAG v1.4.309
+        GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(ctrl_vulkan_headers)
+    include_directories(BEFORE ${ctrl_vulkan_headers_SOURCE_DIR}/include)
 else()
     set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
 endif()

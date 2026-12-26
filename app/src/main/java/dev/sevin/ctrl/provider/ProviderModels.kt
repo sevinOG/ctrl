@@ -6,7 +6,7 @@ enum class ProviderId(val storageKey: String, val displayName: String) {
     GROQ("groq", "Groq"),
     OPENROUTER("openrouter", "OpenRouter"),
     WAERHOUSE("waerhouse", "Waerhouse / local PC"),
-    LOCAL("local", "Local (on-device)");
+    LOCAL("local", "On-device");
 
     companion object {
         fun fromStorage(value: String?): ProviderId =
@@ -26,9 +26,9 @@ data class ProviderConfig(
     val model: String = "",
     val baseUrl: String = "",
     val ggufUri: String = "",
-    val contextSize: Int = 2048,
+    val contextSize: Int = 4096,
     val threads: Int = 4,
-    val gpuLayers: Int = 0,
+    val gpuLayers: Int = 99,
 )
 
 data class KeyCheckResult(

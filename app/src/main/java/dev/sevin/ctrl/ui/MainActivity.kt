@@ -3,6 +3,8 @@ package dev.sevin.ctrl.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.LayoutInflater
@@ -14,6 +16,7 @@ import android.widget.ImageButton
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -31,9 +34,17 @@ import dev.sevin.ctrl.service.CtrlForegroundService
 class MainActivity : AppCompatActivity() {
     private lateinit var adapter: ChatAdapter
     private val refresh = { runOnUiThread { render() } }
+    private val notifyPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!CtrlApp.instance.runtime.settings.disclosureAccepted) {
+            startActivity(Intent(this, DisclosureActivity::class.java))
+            finish()
+            return
+        }
         setContentView(R.layout.activity_main)
         WindowInsetsHelper.edgeToEdge(
             this,
@@ -79,6 +90,16 @@ class MainActivity : AppCompatActivity() {
         val input = findViewById<EditText>(R.id.input)
         val send = {
             val text = input.text.toString()
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (CtrlAccessibilityService.instance == null && text.isNotBlank()) {
+                Toast.makeText(this, "Enable CTRL accessibility to operate the phone. Chat still works for questions.", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
             input.setText("")
             CtrlApp.instance.runtime.agent.submit(text)
         }

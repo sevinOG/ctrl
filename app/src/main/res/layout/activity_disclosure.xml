@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/disclosureRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/ctrl_bg"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Before CTRL can run"
+            android:textColor="@color/ctrl_accent"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="12dp"
+            android:text="CTRL is a chat app that can operate this phone when you ask it to. It does not use root. Please read what each powerful permission is for."
+            android:textColor="@color/ctrl_text" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="16dp"
+            android:text="Accessibility"
+            android:textColor="@color/ctrl_accent"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="4dp"
+            android:text="The accessibility service reads the current screen as a text list of buttons and fields, then taps, types, and navigates only for commands you send. CTRL is not an accessibility aid for disability use."
+            android:textColor="@color/ctrl_text" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="16dp"
+            android:text="Chat head overlay"
+            android:textColor="@color/ctrl_accent"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="4dp"
+            android:text="Display over other apps lets a small chat bubble stay visible while CTRL works in another app. You can hide it at any time."
+            android:textColor="@color/ctrl_text" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="16dp"
+            android:text="Screenshots"
+            android:textColor="@color/ctrl_accent"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="4dp"
+            android:text="If the text feed is too sparse, CTRL may capture a screenshot of the current screen and send a downscaled image to the model you chose. Screenshots are not kept in chat history."
+            android:textColor="@color/ctrl_text" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="16dp"
+            android:text="Where data goes"
+            android:textColor="@color/ctrl_accent"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="4dp"
+            android:text="Screen text, your messages, and optional screenshots go only to the provider you select: xAI, Meta, Groq, OpenRouter, your own Waerhouse / local PC, or stay on this phone when On-device is selected. CTRL has no account server of its own."
+            android:textColor="@color/ctrl_text" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="12dp"
+            android:text="Each powerful permission is optional and requested when you use that feature."
+            android:textColor="@color/ctrl_muted" />
+
+        <com.google.android.material.checkbox.MaterialCheckBox
+            android:id="@+id/consentCheck"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="16dp"
+            android:text="I understand and agree"
+            android:textColor="@color/ctrl_text" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnConsent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:enabled="false"
+            android:text="Continue" />
+    </LinearLayout>
+</ScrollView>

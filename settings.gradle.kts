@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "ctrl"
 include(":app")
+include(":runtime")
