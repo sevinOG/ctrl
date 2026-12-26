@@ -1,7 +1,8 @@
 package dev.sevin.ctrl.agent
 
 object StepAccounting {
-    fun countsAsStep(call: ToolCall): Boolean = call !is ToolCall.Wait
+    fun countsAsStep(call: ToolCall): Boolean =
+        call !is ToolCall.Wait && call !is ToolCall.WaitFor
 
     fun isFailedParse(turn: ParsedTurn): Boolean {
         if (turn.parseError != null) return true

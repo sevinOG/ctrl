@@ -10,13 +10,14 @@ class LoopGuard {
     private var repeats = 0
 
     fun observe(signature: String, result: String, screen: String): Boolean {
+        if (ignore(signature)) return false
+        val feedHash = hash(screen)
         val sameCall = signature == lastSignature
-        val sameOutcome = result == lastResult || screen == lastScreen
-        val unsuccessful = !isOk(result) || screen == lastScreen
-        repeats = if (sameCall && sameOutcome && unsuccessful) repeats + 1 else 1
+        val sameFeed = feedHash == lastScreen
+        repeats = if (sameCall && sameFeed) repeats + 1 else 1
         lastSignature = signature
         lastResult = result
-        lastScreen = screen
+        lastScreen = feedHash
         return repeats >= 2
     }
 
@@ -35,6 +36,11 @@ class LoopGuard {
             is ToolCall.Scroll -> "scroll:${call.index}:${call.direction}"
             is ToolCall.Global -> "global:${call.action}"
             is ToolCall.OpenApp -> "open:${call.target}"
+            is ToolCall.LaunchApp -> "launch:${call.target}"
+            is ToolCall.OpenUrl -> "open_url:${call.url}"
+            is ToolCall.DownloadUrl -> "download:${call.url}:${call.filename}"
+            is ToolCall.ScrollTo -> "scroll_to:${call.text}"
+            is ToolCall.WaitFor -> "wait_for:${call.text}:${call.timeoutMs}"
             is ToolCall.Wait -> "wait:${call.ms}"
             is ToolCall.Screenshot -> "screenshot"
             is ToolCall.AskUser -> "ask:${call.question}"
@@ -43,6 +49,11 @@ class LoopGuard {
             is ToolCall.Diagnostics -> "diagnostics"
         }
 
+        fun ignore(signature: String): Boolean =
+            signature == "screenshot" || signature.startsWith("wait:") || signature.startsWith("wait_for:")
+
+        fun hash(screen: String): String = screen.hashCode().toString()
+
         fun isOk(result: String): Boolean {
             val value = result.lowercase()
             return value == "ok" ||
@@ -50,9 +61,14 @@ class LoopGuard {
                 value.startsWith("pasted") ||
                 value == "done" ||
                 value == "asked user" ||
-                value == "screenshot requested" ||
+                value.startsWith("screenshot captured") ||
+                value.startsWith("screenshot attached") ||
                 value == "replied" ||
-                value.startsWith("diagnostics")
+                value.startsWith("diagnostics") ||
+                value.startsWith("opened ") ||
+                value.startsWith("downloaded ") ||
+                value.startsWith("found ") ||
+                value.startsWith("launched ")
         }
     }
 }

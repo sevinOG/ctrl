@@ -10,6 +10,8 @@ class StepAccountingTest {
         assertFalse(StepAccounting.countsAsStep(ToolCall.Wait(500)))
         assertTrue(StepAccounting.countsAsStep(ToolCall.Tap(index = 1)))
         assertTrue(StepAccounting.countsAsStep(ToolCall.OpenApp("Chrome")))
+        assertFalse(StepAccounting.countsAsStep(ToolCall.WaitFor("Download")))
+        assertTrue(StepAccounting.countsAsStep(ToolCall.DownloadUrl("https://x/a.gguf")))
     }
 
     @Test

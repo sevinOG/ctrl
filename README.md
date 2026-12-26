@@ -1,6 +1,6 @@
 # CTRL
 
-CTRL v0.1.5 is a native Android app that lets you chat with a model that operates the phone through Accessibility. It does not use root.
+CTRL v0.1.6 is a native Android app that lets you chat with a model that operates the phone through Accessibility. It does not use root.
 
 Package: `dev.sevin.ctrl`  
 minSdk 28 · targetSdk 35 · Kotlin · Gradle
@@ -9,14 +9,18 @@ minSdk 28 · targetSdk 35 · Kotlin · Gradle
 
 - Chat in the main activity, plus a compact floating chat head (`SYSTEM_ALERT_WINDOW`) that expands into a small panel. The default bubble is 34dp with a 48dp touch target. Settings has a Chat head size slider from 28dp to 56dp. The bubble is hidden while CTRL's main activity is in the foreground so it does not cover the chat list. Drag the bubble to a bottom-center close target, or fling it off a side edge, to hide it. After a drag it otherwise snaps to the nearest side with haptic feedback.
 - A persistent foreground notification with Show chat head, Quit CTRL, Stop/Pause, and inline reply (`RemoteInput`). Main chat and Settings also have a Show chat head toggle.
-- Control through an `AccessibilityService`: tap, long-press, swipe, scroll, set text, global actions, and open app by name or package.
+- Control through an `AccessibilityService`: tap, long-press, swipe, scroll, set text, global actions, open app, launch app, open URL, download URL, scroll to text, and wait for text. The model can return up to 5 actions in one response; they run in order and count as one step.
 - Primary perception is a compact text feed of the top non-CTRL app window, with short indices so the model can say `tap #12`. If a run starts from CTRL's own activity, CTRL moves to the background and waits for a non-CTRL window, falling back to the launcher. The feed never reports a blank package. CTRL overlay nodes are never used as targets. Type verifies the field text, pastes at most once, and reports a detailed result.
-- Screenshot fallback prefers `AccessibilityService.takeScreenshot()` on API 30+, which needs no MediaProjection consent. MediaProjection is last resort; if that consent is needed, CTRL prompts through a notification instead of failing immediately. `FLAG_SECURE` black frames are detected and reported to the model.
+- Screenshot fallback prefers `AccessibilityService.takeScreenshotOfWindow()` on API 34+ so the target app window is captured without CTRL's overlay. Older APIs briefly hide the overlay for the capture, then restore it. The screenshot action waits for the image (about 3 seconds) and attaches a downscaled JPEG to the next model request. If the selected model is not vision-capable, CTRL says so and stays feed-only. MediaProjection is last resort. `FLAG_SECURE` black frames are detected and reported to the model.
+- The Chrome/WebView feed includes not-important views and other app windows. After a page load CTRL refreshes until nodes appear. Index taps are preferred; a failed `tap N` reports whether the index was stale or the node was not clickable.
+- Hugging Face downloads should resolve the file through `https://huggingface.co/api/models/<repo>` and `download_url` with the `/resolve/main/<file>` link. Downloads ask for confirm only when the file is larger than 2 GB.
 - During a run, CTRL can keep the screen on and the device awake. Settings has **Keep screen on while working**, default on. Wake locks are released on done, stop, error, crash, or a 20-minute timeout.
 - Each step includes an explicit `device_state` block: `keyguardLocked` from `KeyguardManager.isKeyguardLocked()`, `isInteractive`, and the foreground package. The phone is locked only when `keyguardLocked=true`. A SystemUI-only feed triggers BACK/HOME recovery instead of a locked-phone claim. If the keyguard is really locked and the screen is off, CTRL wakes the screen, requests keyguard dismiss, and asks the user once to unlock.
 - Questions about CTRL itself can be answered with `reply` / `done` and no phone action. A `diagnostics` tool returns feed stats, the window list, permission states, and last errors. Saying "try again" or "continue" resumes the previous request with existing context.
-- A bounded agent loop with a Stop button that always works. Default ceiling is 40 steps, with a Settings slider from 10 to 100. Waits, feed refreshes, and failed parses do not count as steps. Hitting the ceiling posts a progress summary and offers Continue. A new message during a run is queued into the current context instead of stopping. Each run ends with a report of steps, retries, failures, slow actions, and recoveries.
-- Confirm dialogs before send, pay/buy/checkout, delete, uninstall, and permission/settings-looking actions. Password fields are never auto-typed.
+- A bounded agent loop with a Stop button that always works. Default ceiling is 40 steps, with a Settings slider from 10 to 100. Waits, feed refreshes, and failed parses do not count as steps. Hitting the ceiling posts a progress summary and offers Continue on the main chat, the chat-head panel, and the notification. The bubble flashes a green play badge while waiting. If the last screen is a confirm/approve dialog, the ceiling grants up to 3 grace steps. A new message during a run is queued into the current context instead of stopping. Each run ends with a report of steps, retries, failures, slow actions, and recoveries.
+- During a run the bubble shows a small red dot. Tapping the bubble still opens the chat panel, which has Stop and Continue. The overlay stays `FLAG_NOT_FOCUSABLE` while CTRL is acting, except when the user taps the command field. If a gesture target falls under the open panel, CTRL collapses the panel for that action.
+- Confirm dialogs before send, pay/buy/checkout, delete, uninstall, permission/settings-looking actions, and downloads over 2 GB. Settings has **Auto-approve actions** (default off) and **Also auto-approve payments/purchases** (default off). Auto-approved actions are written to the action log and run report. Password fields are never auto-typed. The status line shows `auto` when auto-approve is on.
+- Settings has **Run setup again**, which relaunches onboarding for overlay, notifications, restricted settings, accessibility, provider/key setup, and screenshot consent without wiping chat or keys.
 - Local action log.
 - Chat history is stored as text-only JSON lines in `filesDir`, flushed to disk on every message, and restored on launch. A Clear chat button wipes it. Screenshots and base64 payloads are never kept in history or logs.
 - If the process dies mid-run, the next launch shows that the last run was interrupted and does not resume actions.
@@ -124,5 +128,6 @@ Unit tests cover:
 - target re-resolution and the agent loop guard
 - window selection, lock state, retry phrasing, diagnostics text, screenshot fallback order, and reply/diagnostics tool parsing
 - device_state lock reporting, SystemUI-only feed detection, step accounting, continue/retry phrasing, and run reports
+- screenshot vision payloads, Hugging Face download URLs, high-level tool parsing, batch step accounting, loop-guard feed hashes, confirm-dialog grace steps, auto-approve rules, Chrome feed refresh, overlay hit testing, and the auto status indicator
 
 On-device native inference cannot be runtime-tested in CI or this VM. The debug build compiles the llama.cpp JNI library for `arm64-v8a`; loading a GGUF and generating tokens still needs a real phone.

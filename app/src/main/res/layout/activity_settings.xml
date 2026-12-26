@@ -168,6 +168,20 @@
             android:textColor="@color/ctrl_text" />
 
         <CheckBox
+            android:id="@+id/autoApproveActions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Auto-approve actions"
+            android:textColor="@color/ctrl_text" />
+
+        <CheckBox
+            android:id="@+id/autoApprovePayments"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Also auto-approve payments/purchases"
+            android:textColor="@color/ctrl_text" />
+
+        <CheckBox
             android:id="@+id/keepScreenOn"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -229,10 +243,17 @@
             android:textSize="13sp" />
 
         <Button
-            android:id="@+id/btnCopyDebug"
+            android:id="@+id/btnRunSetup"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
+            android:text="Run setup again" />
+
+        <Button
+            android:id="@+id/btnCopyDebug"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:text="Copy debug log" />
 
         <Button

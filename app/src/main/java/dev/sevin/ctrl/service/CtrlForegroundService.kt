@@ -181,7 +181,7 @@ class CtrlForegroundService : Service() {
                 pause,
             )
             .addAction(replyAction)
-        if (runtime.agent.canContinue) {
+        if (runtime.agent.canContinue || runtime.progress == "Waiting for Continue") {
             builder.addAction(0, getString(R.string.action_continue), continueRun)
         }
 

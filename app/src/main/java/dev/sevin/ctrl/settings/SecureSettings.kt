@@ -27,6 +27,14 @@ class SecureSettings(context: Context) {
         get() = prefs.getBoolean("screenshots", true)
         set(value) { prefs.edit().putBoolean("screenshots", value).apply() }
 
+    var autoApproveActions: Boolean
+        get() = prefs.getBoolean("auto_approve", false)
+        set(value) { prefs.edit().putBoolean("auto_approve", value).apply() }
+
+    var autoApprovePayments: Boolean
+        get() = prefs.getBoolean("auto_approve_payments", false)
+        set(value) { prefs.edit().putBoolean("auto_approve_payments", value).apply() }
+
     var keepScreenOnWhileWorking: Boolean
         get() = prefs.getBoolean("keep_screen_on", true)
         set(value) { prefs.edit().putBoolean("keep_screen_on", value).apply() }

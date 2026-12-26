@@ -192,8 +192,13 @@ class MainActivity : AppCompatActivity() {
         val a11y = if (CtrlAccessibilityService.instance != null) "accessibility on" else "accessibility off"
         val overlay = if (runtime.settings.chatHeadVisible) "overlay on" else "overlay off"
         val provider = runtime.settings.selectedProvider.displayName
-        findViewById<TextView>(R.id.statusText).text =
-            "${runtime.progress} · $provider · $a11y · $overlay"
+        findViewById<TextView>(R.id.statusText).text = dev.sevin.ctrl.agent.StatusLine.render(
+            runtime.progress,
+            provider,
+            a11y,
+            overlay,
+            runtime.settings.autoApproveActions,
+        )
         val toggle = findViewById<Switch>(R.id.switchChatHead)
         if (toggle.isChecked != runtime.settings.chatHeadVisible) {
             toggle.setOnCheckedChangeListener(null)

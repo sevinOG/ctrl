@@ -81,8 +81,25 @@ object ToolCallParser {
                 "global", "global_action" -> ToolCall.Global(
                     action = args.optString("action", args.optString("name", "")),
                 )
-                "open_app", "open", "launch" -> ToolCall.OpenApp(
+                "open_app", "open" -> ToolCall.OpenApp(
                     target = args.optString("target", args.optString("package", args.optString("name", ""))),
+                )
+                "launch_app", "launch" -> ToolCall.LaunchApp(
+                    target = args.optString("target", args.optString("package", args.optString("name", ""))),
+                )
+                "open_url", "browse", "goto" -> ToolCall.OpenUrl(
+                    url = args.optString("url", args.optString("href", args.optString("target", ""))),
+                )
+                "download_url", "download" -> ToolCall.DownloadUrl(
+                    url = args.optString("url", args.optString("href", "")),
+                    filename = args.optString("filename", args.optString("file", args.optString("name", ""))),
+                )
+                "scroll_to", "scrollto" -> ToolCall.ScrollTo(
+                    text = args.optString("text", args.optString("query", args.optString("target", ""))),
+                )
+                "wait_for", "waitfor" -> ToolCall.WaitFor(
+                    text = args.optString("text", args.optString("query", "")),
+                    timeoutMs = args.optInt("timeout", args.optInt("timeout_ms", args.optInt("ms", 8000))),
                 )
                 "wait", "sleep" -> ToolCall.Wait(ms = args.optInt("ms", args.optInt("duration_ms", 500)))
                 "screenshot", "screen" -> ToolCall.Screenshot

@@ -8,6 +8,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
@@ -21,6 +22,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import dev.sevin.ctrl.CtrlApp
+import dev.sevin.ctrl.capture.ScreenshotCapture
 import dev.sevin.ctrl.capture.ScreenshotEncoder
 import dev.sevin.ctrl.capture.ScreenshotResult as CtrlScreenshot
 import java.util.concurrent.CountDownLatch
@@ -124,41 +126,6 @@ class CtrlAccessibilityService : AccessibilityService() {
     }
 
     @RequiresApi(30)
-    fun captureA11yScreenshot(maxWidth: Int = 720, quality: Int = 55): CtrlScreenshot {
-        if (Build.VERSION.SDK_INT < 30) {
-            return CtrlScreenshot(null, null, false, "a11y screenshot requires API 30")
-        }
-        val latch = CountDownLatch(1)
-        var result = CtrlScreenshot(null, null, false, "a11y screenshot timed out")
-        return try {
-            takeScreenshot(
-                Display.DEFAULT_DISPLAY,
-                screenshotExecutor,
-                object : TakeScreenshotCallback {
-                    override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
-                        try {
-                            result = encodeA11yScreenshot(screenshot, maxWidth, quality)
-                        } catch (e: Exception) {
-                            result = CtrlScreenshot(null, null, false, e.message ?: "a11y screenshot encode failed")
-                        } finally {
-                            latch.countDown()
-                        }
-                    }
-
-                    override fun onFailure(errorCode: Int) {
-                        result = CtrlScreenshot(null, null, false, "a11y screenshot failed: $errorCode")
-                        latch.countDown()
-                    }
-                },
-            )
-            latch.await(1600, TimeUnit.MILLISECONDS)
-            result
-        } catch (e: Exception) {
-            CtrlScreenshot(null, null, false, e.message ?: "a11y screenshot failed")
-        }
-    }
-
-    @RequiresApi(30)
     private fun encodeA11yScreenshot(
         screenshot: AccessibilityService.ScreenshotResult,
         maxWidth: Int,
@@ -184,12 +151,44 @@ class CtrlAccessibilityService : AccessibilityService() {
         }
     }
 
-    fun tapIndex(index: Int, longPress: Boolean): Boolean {
-        val node = CtrlApp.instance.runtime.feed.node(index) ?: return false
-        return tapPoint(node.bounds.centerX, node.bounds.centerY, longPress)
+    fun tapIndex(index: Int, longPress: Boolean): String {
+        val feedNode = CtrlApp.instance.runtime.feed.node(index) ?: return TapReport.stale(index)
+        val windows = targetWindows()
+        val live = findLiveNode(windows, feedNode.toCandidate(windows.packageName))
+        if (live == null) {
+            val ok = tapPoint(feedNode.bounds.centerX, feedNode.bounds.centerY, longPress)
+            return if (ok) "ok (stale index; tapped last bounds center)" else TapReport.stale(index)
+        }
+        return try {
+            val clickable = try { live.isClickable } catch (_: Exception) { feedNode.clickable }
+            if (clickable && !longPress && live.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                return "ok"
+            }
+            if (!clickable) {
+                val ancestor = clickableAncestor(live)
+                if (ancestor != null) {
+                    try {
+                        val rect = Rect()
+                        ancestor.getBoundsInScreen(rect)
+                        val ok = tapPoint(rect.centerX(), rect.centerY(), longPress)
+                        return if (ok) TapReport.ancestorOk(index) else TapReport.notClickableAncestor(index)
+                    } finally {
+                        if (ancestor !== live) recycleQuiet(ancestor)
+                    }
+                }
+                val ok = tapPoint(feedNode.bounds.centerX, feedNode.bounds.centerY, longPress)
+                return if (ok) TapReport.boundsOk(index) else TapReport.notClickableBounds(index)
+            }
+            val ok = tapPoint(feedNode.bounds.centerX, feedNode.bounds.centerY, longPress)
+            if (ok) "ok" else TapReport.gesture(index)
+        } finally {
+            recycleQuiet(live)
+        }
     }
 
     fun tapPoint(x: Int, y: Int, longPress: Boolean): Boolean {
+        val overlay = CtrlApp.instance.runtime.overlay
+        val collapsed = overlay.collapseIfCovering(x, y)
         return try {
             val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
             val duration = if (longPress) 600L else 50L
@@ -198,10 +197,14 @@ class CtrlAccessibilityService : AccessibilityService() {
             dispatchGesture(gesture, null, null)
         } catch (_: Exception) {
             false
+        } finally {
+            if (collapsed) overlay.restoreAfterGesture()
         }
     }
 
     fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int): Boolean {
+        val overlay = CtrlApp.instance.runtime.overlay
+        val collapsed = overlay.collapseIfCoveringSegment(x1, y1, x2, y2)
         return try {
             val path = Path().apply {
                 moveTo(x1.toFloat(), y1.toFloat())
@@ -211,6 +214,8 @@ class CtrlAccessibilityService : AccessibilityService() {
             dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
         } catch (_: Exception) {
             false
+        } finally {
+            if (collapsed) overlay.restoreAfterGesture()
         }
     }
 
@@ -294,6 +299,106 @@ class CtrlAccessibilityService : AccessibilityService() {
             true
         } catch (_: Exception) {
             false
+        }
+    }
+
+    fun openUrl(url: String): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun feedContains(text: String): Boolean {
+        val needle = text.trim().lowercase()
+        if (needle.isEmpty()) return false
+        return CtrlApp.instance.runtime.feed.nodes.any { node ->
+            listOfNotNull(node.text, node.contentDescription, node.hint, node.viewId)
+                .any { it.lowercase().contains(needle) }
+        }
+    }
+
+    fun scrollTo(text: String): String {
+        if (feedContains(text)) return "found $text"
+        repeat(8) {
+            if (!scroll(null, "down")) return "scroll_to failed: could not scroll"
+            publishFeed()
+            if (feedContains(text)) return "found $text"
+        }
+        return "scroll_to failed: '$text' not on screen"
+    }
+
+    fun targetWindowId(): Int? {
+        return try {
+            val listed = listWindows()
+            val choice = WindowSelector.select(listed, launcherPackages())
+            choice.appIndex?.let { listed.getOrNull(it)?.id }?.takeIf { it >= 0 }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    @RequiresApi(30)
+    fun captureA11yScreenshot(maxWidth: Int = 720, quality: Int = 55): CtrlScreenshot {
+        if (Build.VERSION.SDK_INT < 30) {
+            return CtrlScreenshot(null, null, false, "a11y screenshot requires API 30")
+        }
+        val windowId = targetWindowId()
+        if (ScreenshotCapture.useWindowCapture(Build.VERSION.SDK_INT, windowId) && windowId != null) {
+            val windowShot = takeScreenshotAwait(maxWidth, quality) { executor, callback ->
+                takeScreenshotOfWindow(windowId, executor, callback)
+            }
+            if (windowShot.jpeg != null) return windowShot
+            CtrlApp.instance.runtime.log.append("SCREENSHOT window miss: ${windowShot.error}")
+        }
+        val overlay = CtrlApp.instance.runtime.overlay
+        overlay.hideForCapture()
+        return try {
+            takeScreenshotAwait(maxWidth, quality) { executor, callback ->
+                takeScreenshot(Display.DEFAULT_DISPLAY, executor, callback)
+            }
+        } finally {
+            overlay.restoreAfterCapture()
+        }
+    }
+
+    @RequiresApi(30)
+    private fun takeScreenshotAwait(
+        maxWidth: Int,
+        quality: Int,
+        start: (java.util.concurrent.Executor, TakeScreenshotCallback) -> Unit,
+    ): CtrlScreenshot {
+        val latch = CountDownLatch(1)
+        var result = CtrlScreenshot(null, null, false, "a11y screenshot timed out")
+        return try {
+            start(
+                screenshotExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
+                        try {
+                            result = encodeA11yScreenshot(screenshot, maxWidth, quality)
+                        } catch (e: Exception) {
+                            result = CtrlScreenshot(null, null, false, e.message ?: "a11y screenshot encode failed")
+                        } finally {
+                            latch.countDown()
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        result = CtrlScreenshot(null, null, false, "a11y screenshot failed: $errorCode")
+                        latch.countDown()
+                    }
+                },
+            )
+            latch.await(ScreenshotCapture.A11Y_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            result
+        } catch (e: Exception) {
+            CtrlScreenshot(null, null, false, e.message ?: "a11y screenshot failed")
         }
     }
 
@@ -418,6 +523,7 @@ class CtrlAccessibilityService : AccessibilityService() {
                 active = try { window.isActive } catch (_: Exception) { false },
                 layer = try { window.layer } catch (_: Exception) { 0 },
                 title = try { window.title?.toString().orEmpty() } catch (_: Exception) { "" },
+                id = try { window.id } catch (_: Exception) { -1 },
             )
         }
     }
@@ -631,6 +737,21 @@ class CtrlAccessibilityService : AccessibilityService() {
         editable = editable,
         focused = focused,
     )
+
+    private fun clickableAncestor(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var current = try { node.parent } catch (_: Exception) { null }
+        var depth = 0
+        while (current != null && depth < 12) {
+            val clickable = try { current.isClickable } catch (_: Exception) { false }
+            if (clickable) return current
+            val parent = try { current.parent } catch (_: Exception) { null }
+            recycleQuiet(current)
+            current = parent
+            depth++
+        }
+        recycleQuiet(current)
+        return null
+    }
 
     private fun recycleQuiet(node: AccessibilityNodeInfo?) {
         if (node == null) return

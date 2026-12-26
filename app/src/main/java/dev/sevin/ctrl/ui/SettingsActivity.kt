@@ -92,6 +92,17 @@ class SettingsActivity : AppCompatActivity() {
             },
         )
         findViewById<Button>(R.id.btnCopyDebug).setOnClickListener { copyDebugLog() }
+        findViewById<Button>(R.id.btnRunSetup).setOnClickListener {
+            startActivity(
+                android.content.Intent(this, OnboardingActivity::class.java)
+                    .putExtra(OnboardingActivity.EXTRA_RERUN, true),
+            )
+        }
+        findViewById<CheckBox>(R.id.autoApproveActions).setOnCheckedChangeListener { _, checked ->
+            settings.autoApproveActions = checked
+            findViewById<CheckBox>(R.id.autoApprovePayments).isEnabled = checked
+            CtrlApp.instance.runtime.notifyChanged()
+        }
         findViewById<Button>(R.id.btnSave).setOnClickListener {
             save()
             finish()
@@ -129,6 +140,9 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<EditText>(R.id.threads).setText(settings.threads.toString())
         findViewById<EditText>(R.id.gpuLayers).setText(settings.gpuLayers.toString())
         findViewById<CheckBox>(R.id.screenshotsEnabled).isChecked = settings.screenshotsEnabled
+        findViewById<CheckBox>(R.id.autoApproveActions).isChecked = settings.autoApproveActions
+        findViewById<CheckBox>(R.id.autoApprovePayments).isChecked = settings.autoApprovePayments
+        findViewById<CheckBox>(R.id.autoApprovePayments).isEnabled = settings.autoApproveActions
         findViewById<CheckBox>(R.id.keepScreenOn).isChecked = settings.keepScreenOnWhileWorking
         findViewById<CheckBox>(R.id.chatHeadEnabled).isChecked = settings.chatHeadVisible
         findViewById<SeekBar>(R.id.chatHeadSize).progress = settings.chatHeadSizeDp - 28
@@ -155,6 +169,8 @@ class SettingsActivity : AppCompatActivity() {
         settings.threads = findViewById<EditText>(R.id.threads).text.toString().toIntOrNull() ?: 4
         settings.gpuLayers = findViewById<EditText>(R.id.gpuLayers).text.toString().toIntOrNull() ?: 0
         settings.screenshotsEnabled = findViewById<CheckBox>(R.id.screenshotsEnabled).isChecked
+        settings.autoApproveActions = findViewById<CheckBox>(R.id.autoApproveActions).isChecked
+        settings.autoApprovePayments = findViewById<CheckBox>(R.id.autoApprovePayments).isChecked
         settings.keepScreenOnWhileWorking = findViewById<CheckBox>(R.id.keepScreenOn).isChecked
         settings.chatHeadSizeDp = 28 + findViewById<SeekBar>(R.id.chatHeadSize).progress
         CtrlApp.instance.runtime.overlay.applyBubbleSize()

@@ -1,5 +1,6 @@
 package dev.sevin.ctrl.provider
 
+import dev.sevin.ctrl.agent.VisionPayload
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -86,17 +87,7 @@ class ProviderClient(
     }
 
     private fun attachVision(payload: JSONObject, messages: JSONArray, jpegB64: String) {
-        if (messages.length() == 0) return
-        val last = messages.getJSONObject(messages.length() - 1)
-        val text = last.optString("content")
-        val content = JSONArray()
-            .put(JSONObject().put("type", "text").put("text", text))
-            .put(
-                JSONObject()
-                    .put("type", "image_url")
-                    .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$jpegB64")),
-            )
-        last.put("content", content)
+        VisionPayload.attach(messages, jpegB64)
         payload.put("messages", messages)
     }
 

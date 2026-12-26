@@ -29,4 +29,12 @@ class LoopGuardTest {
         assertFalse(guard.observe("tap:2", "tap failed", "a"))
         assertTrue(guard.observe("tap:2", "tap failed", "a"))
     }
+
+    @Test
+    fun screenshotsDoNotCountAsRepeats() {
+        val guard = LoopGuard()
+        assertFalse(guard.observe("screenshot", "screenshot captured", "same"))
+        assertFalse(guard.observe("screenshot", "screenshot captured", "same"))
+        assertFalse(guard.observe("screenshot", "screenshot captured", "same"))
+    }
 }

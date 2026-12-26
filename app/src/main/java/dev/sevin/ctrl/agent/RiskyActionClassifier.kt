@@ -10,6 +10,7 @@ enum class RiskKind {
     UNINSTALL,
     PERMISSION,
     PASSWORD,
+    DOWNLOAD,
 }
 
 data class RiskDecision(
@@ -32,7 +33,7 @@ object RiskyActionClassifier {
         "don't allow", "deny", "app settings", "install unknown",
     )
 
-    fun classify(call: ToolCall, target: IndexedNode?): RiskDecision {
+    fun classify(call: ToolCall, target: IndexedNode?, downloadBytes: Long = -1L): RiskDecision {
         if (call is ToolCall.TypeText && target?.password == true) {
             return RiskDecision(
                 kind = RiskKind.PASSWORD,
@@ -48,6 +49,11 @@ object RiskyActionClassifier {
                 is ToolCall.Tap -> append(targetLabel(target))
                 is ToolCall.TypeText -> append(call.text).append(' ').append(targetLabel(target))
                 is ToolCall.OpenApp -> append(call.target)
+                is ToolCall.LaunchApp -> append(call.target)
+                is ToolCall.OpenUrl -> append(call.url)
+                is ToolCall.DownloadUrl -> append(call.url).append(' ').append(call.filename)
+                is ToolCall.ScrollTo -> append(call.text)
+                is ToolCall.WaitFor -> append(call.text)
                 is ToolCall.Global -> append(call.action)
                 is ToolCall.AskUser -> append(call.question)
                 is ToolCall.Done -> append(call.summary)
@@ -55,7 +61,12 @@ object RiskyActionClassifier {
             }
         }.lowercase()
 
-        if (call is ToolCall.OpenApp && looksLikeSettings(call.target)) {
+        if (call is ToolCall.DownloadUrl && downloadBytes > 2L * 1024L * 1024L * 1024L) {
+            return confirm(RiskKind.DOWNLOAD, "Download is larger than 2 GB")
+        }
+        if ((call is ToolCall.OpenApp && looksLikeSettings(call.target)) ||
+            (call is ToolCall.LaunchApp && looksLikeSettings(call.target))
+        ) {
             return confirm(RiskKind.PERMISSION, "Opening settings or permission UI")
         }
         if (call is ToolCall.Global && call.action.lowercase() in setOf("quick_settings", "notifications")) {

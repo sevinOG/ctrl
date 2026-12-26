@@ -29,6 +29,8 @@ import android.widget.TextView
 import dev.sevin.ctrl.CtrlApp
 import dev.sevin.ctrl.R
 import dev.sevin.ctrl.provider.ProviderId
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 class OverlayController(private val context: Context) {
@@ -42,6 +44,9 @@ class OverlayController(private val context: Context) {
     private var agentMode = false
     private var suppressedByMain = false
     private var keepScreenOn = false
+    private var panelWasExpanded = false
+    private var hiddenForCapture = false
+    private var playFlash: ValueAnimator? = null
     private val refresh: () -> Unit = { handler.post { render() } }
 
     val showing: Boolean get() = root != null
@@ -104,19 +109,96 @@ class OverlayController(private val context: Context) {
     fun setAgentMode(enabled: Boolean) {
         agentMode = enabled
         handler.post {
-            if (enabled) {
-                collapseForAgent()
-            } else if (root != null) {
-                setFocusable(false)
+            if (root != null) setFocusable(false)
+            render()
+        }
+    }
+
+    fun collapseIfCovering(x: Int, y: Int): Boolean {
+        val rect = overlayBounds() ?: return false
+        if (!OverlayHit.covers(rect, x, y)) return false
+        return collapseForGesture()
+    }
+
+    fun collapseIfCoveringSegment(x1: Int, y1: Int, x2: Int, y2: Int): Boolean {
+        val rect = overlayBounds() ?: return false
+        if (!OverlayHit.segmentHits(rect, x1, y1, x2, y2)) return false
+        return collapseForGesture()
+    }
+
+    fun restoreAfterGesture() {
+        if (!panelWasExpanded) return
+        panelWasExpanded = false
+        runOnMainSync { expandInternal(focusable = false) }
+    }
+
+    fun hideForCapture() {
+        runOnMainSync {
+            val view = root ?: return@runOnMainSync
+            hiddenForCapture = true
+            view.visibility = View.INVISIBLE
+        }
+        try {
+            Thread.sleep(16)
+        } catch (_: InterruptedException) {
+        }
+    }
+
+    fun restoreAfterCapture() {
+        runOnMainSync {
+            val view = root ?: return@runOnMainSync
+            if (hiddenForCapture) {
+                view.visibility = View.VISIBLE
+                hiddenForCapture = false
             }
         }
     }
 
-    private fun collapseForAgent() {
-        val view = root ?: return
-        view.findViewById<View>(R.id.panel).visibility = View.GONE
-        view.findViewById<View>(R.id.bubbleHit).visibility = View.VISIBLE
-        setFocusable(false)
+    private fun collapseForGesture(): Boolean {
+        var collapsed = false
+        runOnMainSync {
+            val view = root ?: return@runOnMainSync
+            val panel = view.findViewById<View>(R.id.panel)
+            panelWasExpanded = panel.visibility == View.VISIBLE
+            if (panelWasExpanded) {
+                panel.visibility = View.GONE
+                view.findViewById<View>(R.id.bubbleHit).visibility = View.VISIBLE
+                setFocusable(false)
+                collapsed = true
+            }
+        }
+        if (collapsed) {
+            try {
+                Thread.sleep(16)
+            } catch (_: InterruptedException) {
+            }
+        }
+        return collapsed
+    }
+
+    private fun overlayBounds(): OverlayRect? {
+        val view = root ?: return null
+        val lp = params ?: return null
+        val width = view.width.takeIf { it > 0 } ?: view.measuredWidth
+        val height = view.height.takeIf { it > 0 } ?: view.measuredHeight
+        if (width <= 0 || height <= 0) return null
+        return OverlayRect(lp.x, lp.y, lp.x + width, lp.y + height)
+    }
+
+    private fun runOnMainSync(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+            return
+        }
+        val latch = CountDownLatch(1)
+        handler.post {
+            try {
+                block()
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(500, TimeUnit.MILLISECONDS)
     }
 
     fun hide() {
@@ -142,14 +224,14 @@ class OverlayController(private val context: Context) {
     }
 
     fun expand() {
+        expandInternal(focusable = !agentMode)
+    }
+
+    private fun expandInternal(focusable: Boolean) {
         val view = root ?: return
-        if (agentMode) {
-            collapseForAgent()
-            return
-        }
         view.findViewById<View>(R.id.bubbleHit).visibility = View.GONE
         view.findViewById<View>(R.id.panel).visibility = View.VISIBLE
-        setFocusable(true)
+        setFocusable(focusable)
         render()
     }
 
@@ -177,7 +259,7 @@ class OverlayController(private val context: Context) {
     fun hideConfirm() {
         handler.post {
             root?.findViewById<View>(R.id.confirmBar)?.visibility = View.GONE
-            if (agentMode) collapseForAgent()
+            if (agentMode) setFocusable(false)
         }
     }
 
@@ -283,7 +365,20 @@ class OverlayController(private val context: Context) {
         view.findViewById<Button>(R.id.btnStop).setOnClickListener {
             CtrlApp.instance.runtime.agent.stop("stopped: user", "stopped: user")
         }
+        view.findViewById<Button>(R.id.btnContinue).setOnClickListener {
+            CtrlApp.instance.runtime.agent.continueRun()
+        }
         val input = view.findViewById<EditText>(R.id.overlayInput)
+        input.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                setFocusable(true)
+                input.requestFocus()
+            }
+            false
+        }
+        input.setOnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus && agentMode) setFocusable(false)
+        }
         val send = {
             val text = input.text.toString()
             input.setText("")
@@ -377,7 +472,15 @@ class OverlayController(private val context: Context) {
     private fun render() {
         val view = root ?: return
         val runtime = CtrlApp.instance.runtime
-        view.findViewById<TextView>(R.id.progress).text = runtime.progress
+        val auto = if (runtime.settings.autoApproveActions) " · auto" else ""
+        view.findViewById<TextView>(R.id.progress).text = runtime.progress + auto
+        view.findViewById<View>(R.id.runDot).visibility =
+            if (runtime.agent.running) View.VISIBLE else View.GONE
+        val play = view.findViewById<View>(R.id.playBadge)
+        play.visibility = if (runtime.agent.canContinue) View.VISIBLE else View.GONE
+        if (runtime.agent.canContinue) startPlayFlash(play) else stopPlayFlash(play)
+        view.findViewById<View>(R.id.btnContinue).visibility =
+            if (runtime.agent.canContinue) View.VISIBLE else View.GONE
         val chat = runtime.messages.joinToString("\n\n") { "${it.role}: ${it.text}" }
         view.findViewById<TextView>(R.id.chatText).text = chat
         view.findViewById<ScrollView>(R.id.chatScroll).post {
@@ -386,6 +489,23 @@ class OverlayController(private val context: Context) {
         val spinner = view.findViewById<Spinner>(R.id.providerQuick)
         val idx = ProviderId.entries.indexOf(runtime.settings.selectedProvider)
         if (spinner.selectedItemPosition != idx) spinner.setSelection(idx)
+    }
+
+    private fun startPlayFlash(play: View) {
+        if (playFlash?.isRunning == true) return
+        playFlash = ValueAnimator.ofFloat(1f, 0.25f).apply {
+            duration = 500
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            addUpdateListener { play.alpha = it.animatedValue as Float }
+            start()
+        }
+    }
+
+    private fun stopPlayFlash(play: View) {
+        playFlash?.cancel()
+        playFlash = null
+        play.alpha = 1f
     }
 
     private fun overlayParams(focusable: Boolean): WindowManager.LayoutParams {
@@ -407,7 +527,7 @@ class OverlayController(private val context: Context) {
     private fun overlayFlags(focusable: Boolean): Int {
         var base = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         if (keepScreenOn) base = base or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-        return if (focusable && !agentMode) {
+        return if (focusable) {
             base
         } else {
             base or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE

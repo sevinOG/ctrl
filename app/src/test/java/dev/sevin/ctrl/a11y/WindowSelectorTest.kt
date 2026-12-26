@@ -33,6 +33,7 @@ class WindowSelectorTest {
         assertEquals(1, choice.appIndex)
         assertFalse(choice.usedLauncherFallback)
         assertTrue(WindowSelector.hasUsableAppWindow(windows, setOf("com.sec.android.app.launcher")))
+        assertTrue(choice.extraIndices.contains(0))
     }
 
     @Test

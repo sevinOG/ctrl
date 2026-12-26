@@ -11,6 +11,7 @@ data class WindowSummary(
     val active: Boolean = false,
     val layer: Int = 0,
     val title: String = "",
+    val id: Int = -1,
 )
 
 data class WindowChoice(
@@ -88,10 +89,11 @@ object WindowSelector {
             .filter { !isLauncher(it.second.packageName, launchers) }
             .maxWithOrNull(windowOrder())
         if (topApp != null) {
+            val otherApps = apps.map { it.first }.filter { it != topApp.first }
             return WindowChoice(
                 packageName = resolvedPackage(topApp.second.packageName, windows),
                 appIndex = topApp.first,
-                extraIndices = extras,
+                extraIndices = extras + otherApps,
                 usedLauncherFallback = false,
                 windowListLog = log,
                 reason = "top application window",

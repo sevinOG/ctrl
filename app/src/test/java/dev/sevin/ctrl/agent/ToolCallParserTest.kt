@@ -50,6 +50,11 @@ class ToolCallParserTest {
         val reply = ToolCallParser.parseContent("""{"tool":"reply","text":"Feed is empty because CTRL was foreground."}""").calls.single() as ToolCall.Reply
         assertEquals("Feed is empty because CTRL was foreground.", reply.text)
         assertTrue(ToolCallParser.parseContent("""{"tool":"diagnostics"}""").calls.single() is ToolCall.Diagnostics)
+        assertTrue(ToolCallParser.parseContent("""{"tool":"open_url","url":"https://huggingface.co"}""").calls.single() is ToolCall.OpenUrl)
+        assertTrue(ToolCallParser.parseContent("""{"tool":"download_url","url":"https://x/a.gguf","filename":"a.gguf"}""").calls.single() is ToolCall.DownloadUrl)
+        assertTrue(ToolCallParser.parseContent("""{"tool":"launch_app","target":"Chrome"}""").calls.single() is ToolCall.LaunchApp)
+        assertTrue(ToolCallParser.parseContent("""{"tool":"scroll_to","text":"Files"}""").calls.single() is ToolCall.ScrollTo)
+        assertTrue(ToolCallParser.parseContent("""{"tool":"wait_for","text":"Download"}""").calls.single() is ToolCall.WaitFor)
     }
 
     @Test

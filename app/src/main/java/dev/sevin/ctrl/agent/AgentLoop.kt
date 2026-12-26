@@ -1,7 +1,9 @@
 package dev.sevin.ctrl.agent
 
 import android.os.Build
+import dev.sevin.ctrl.CtrlApp
 import dev.sevin.ctrl.CtrlRuntime
+import dev.sevin.ctrl.a11y.ChromeFeed
 import dev.sevin.ctrl.a11y.CtrlAccessibilityService
 import dev.sevin.ctrl.a11y.FeedSnapshot
 import dev.sevin.ctrl.a11y.LockState
@@ -9,6 +11,7 @@ import dev.sevin.ctrl.a11y.SystemUiFeed
 import dev.sevin.ctrl.capture.ScreenshotPolicy
 import dev.sevin.ctrl.capture.ScreenshotResult
 import dev.sevin.ctrl.capture.ScreenshotStep
+import dev.sevin.ctrl.download.FileDownloader
 import dev.sevin.ctrl.inference.ChatTurn
 import dev.sevin.ctrl.inference.GenerateEvent
 import dev.sevin.ctrl.inference.GenerateRequest
@@ -53,6 +56,8 @@ class AgentLoop(private val runtime: CtrlRuntime) {
     private var resumeExisting = false
     private var lastStopReason: String = ""
     private var countedSteps = 0
+    private var pendingImage: String? = null
+    private val downloader by lazy { FileDownloader(CtrlApp.instance) }
 
     val running: Boolean get() = job?.isActive == true
     val canContinue: Boolean get() = awaitingContinue && !running
@@ -143,6 +148,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
             queuedNotes.clear()
             runReport.reset()
             countedSteps = 0
+            pendingImage = null
         } else {
             runReport.note("resumed existing context")
         }
@@ -175,13 +181,31 @@ class AgentLoop(private val runtime: CtrlRuntime) {
             recoverIfNeeded()
 
             val maxSteps = settings.maxSteps
-            var screenshotRequested = false
             var parseRetries = 0
             var turns = 0
+            var graceUsed = 0
             val maxTurns = (maxSteps * 4).coerceAtLeast(maxSteps + 8)
 
-            while (countedSteps < maxSteps && turns < maxTurns) {
+            while (turns < maxTurns) {
                 turns++
+                val ceilingFeed = try {
+                    CtrlAccessibilityService.instance?.let { readFeed(it) }
+                } catch (_: Exception) {
+                    null
+                }
+                if (countedSteps >= maxSteps) {
+                    if (ceilingFeed != null && GraceSteps.allow(countedSteps, maxSteps, graceUsed, ceilingFeed)) {
+                        graceUsed++
+                        runReport.note("grace step $graceUsed for confirm dialog")
+                    } else {
+                        awaitingContinue = true
+                        runtime.append("assistant", progressSummary())
+                        runtime.append("system", "Reached the step ceiling. Send Continue or tap Continue to resume.")
+                        runtime.log.append("stopped: max steps")
+                        stopReason = "stopped: max steps"
+                        break
+                    }
+                }
                 if (stopFlag.get()) {
                     stopReason = "stopped: user"
                     break
@@ -208,7 +232,11 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                 val sparse = feed.isSparse(settings.sparseThreshold)
                 val visionOk = settings.screenshotsEnabled && modelSupportsVision(config.provider)
                 var feedNote = ""
-                if ((screenshotRequested || sparse) && settings.screenshotsEnabled) {
+                if (pendingImage != null) {
+                    lastImage = pendingImage
+                    pendingImage = null
+                    feedNote = "Screenshot attached."
+                } else if (sparse && settings.screenshotsEnabled) {
                     val shot = captureScreenshot()
                     when {
                         shot.secureBlack -> feedNote = "Screenshot is black (FLAG_SECURE or protected surface)."
@@ -218,11 +246,10 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                             feedNote = if (visionOk) {
                                 "Screenshot attached."
                             } else {
-                                "Screenshot captured, but the current model does not report vision; feed only."
+                                "Screenshot captured, but the current model is not vision-capable; feed only."
                             }
                         }
                     }
-                    screenshotRequested = false
                     runtime.log.append("SCREENSHOT ${feedNote.take(80)}")
                 }
 
@@ -262,14 +289,27 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                 }
 
                 var finished = false
-                for (call in turn.calls) {
+                val batch = BatchActions.take(turn.calls)
+                if (turn.calls.size > BatchActions.MAX_PER_TURN) {
+                    runReport.note("truncated batch to ${BatchActions.MAX_PER_TURN} actions")
+                }
+                var countedThisTurn = false
+                var liveFeed = feed
+                for (call in batch) {
                     if (stopFlag.get()) break
                     val target = when (call) {
-                        is ToolCall.Tap -> call.index?.let { feed.node(it) }
-                        is ToolCall.TypeText -> call.index?.let { feed.node(it) }
+                        is ToolCall.Tap -> call.index?.let { liveFeed.node(it) }
+                        is ToolCall.TypeText -> call.index?.let { liveFeed.node(it) }
                         else -> null
                     }
-                    val risk = RiskyActionClassifier.classify(call, target)
+                    val downloadBytes = if (call is ToolCall.DownloadUrl) {
+                        withContext(Dispatchers.IO) {
+                            downloader.contentLength(resolveDownloadUrl(call).first)
+                        }
+                    } else {
+                        -1L
+                    }
+                    val risk = RiskyActionClassifier.classify(call, target, downloadBytes)
                     if (risk.blocked) {
                         runtime.append("system", risk.reason)
                         runtime.log.append("BLOCK ${call.name} ${risk.reason}")
@@ -277,40 +317,53 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                         continue
                     }
                     if (risk.requiresConfirm) {
-                        val ok = awaitConfirm("${risk.reason}: ${describe(call)}")
-                        if (!ok) {
-                            runtime.append("system", "Denied: ${describe(call)}")
-                            runtime.log.append("DENY ${describe(call)}")
-                            finished = true
-                            stopReason = "denied"
-                            break
+                        val skip = AutoApprove.shouldSkipConfirm(
+                            risk.kind,
+                            settings.autoApproveActions,
+                            settings.autoApprovePayments,
+                        )
+                        if (skip) {
+                            val line = "AUTO-APPROVE ${risk.kind}: ${describe(call)}"
+                            runtime.log.append(line)
+                            runReport.note(line)
+                        } else {
+                            val ok = awaitConfirm("${risk.reason}: ${describe(call)}")
+                            if (!ok) {
+                                runtime.append("system", "Denied: ${describe(call)}")
+                                runtime.log.append("DENY ${describe(call)}")
+                                finished = true
+                                stopReason = "denied"
+                                break
+                            }
                         }
                     }
-                    val screenBefore = feed.json
+                    val screenBefore = liveFeed.json
                     val started = System.currentTimeMillis()
                     val result = execute(call)
                     val elapsed = System.currentTimeMillis() - started
                     lastActionResult = result
                     rememberAction("${describe(call)} -> $result")
-                    if (StepAccounting.countsAsStep(call)) {
+                    if (!countedThisTurn && StepAccounting.countsAsStep(call)) {
                         countedSteps++
                         runReport.countStep()
+                        countedThisTurn = true
                     }
                     if (elapsed >= 3_000) runReport.slow("${describe(call)} ${elapsed}ms")
-                    if (!LoopGuard.isOk(result) && call !is ToolCall.Wait) {
+                    if (!LoopGuard.isOk(result) && call !is ToolCall.Wait && call !is ToolCall.WaitFor) {
                         runReport.failure("${describe(call)} -> $result")
                     }
                     runtime.log.append("STEP $countedSteps ${describe(call)} -> $result")
                     runtime.progress = "Step $countedSteps / $maxSteps: ${call.name}"
                     runtime.notifyChanged()
-                    val screenAfter = try {
-                        withContext(Dispatchers.Main) { a11y.currentFeed().json }
+                    liveFeed = try {
+                        readFeed(a11y)
                     } catch (_: Exception) {
-                        screenBefore
+                        liveFeed
                     }
+                    val screenAfter = liveFeed.json.ifBlank { screenBefore }
                     if (call !is ToolCall.AskUser && call !is ToolCall.Done &&
                         call !is ToolCall.Reply && call !is ToolCall.Diagnostics &&
-                        call !is ToolCall.Wait &&
+                        call !is ToolCall.Wait && call !is ToolCall.WaitFor &&
                         loopGuard.observe(LoopGuard.signature(call), result, screenAfter)
                     ) {
                         runtime.append(
@@ -324,7 +377,6 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                         break
                     }
                     when (call) {
-                        is ToolCall.Screenshot -> screenshotRequested = true
                         is ToolCall.AskUser -> {
                             runtime.append("assistant", call.question)
                             finished = true
@@ -348,21 +400,6 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                     if (finished) break
                 }
                 if (finished) break
-                if (countedSteps >= maxSteps) {
-                    awaitingContinue = true
-                    val summary = progressSummary()
-                    runtime.append("assistant", summary)
-                    runtime.append("system", "Reached the step ceiling. Send Continue or tap Continue to resume.")
-                    runtime.log.append("stopped: max steps")
-                    stopReason = "stopped: max steps"
-                    break
-                }
-            }
-            if (countedSteps >= maxSteps && !awaitingContinue && stopReason == "done") {
-                awaitingContinue = true
-                runtime.append("assistant", progressSummary())
-                runtime.append("system", "Reached the step ceiling. Send Continue or tap Continue to resume.")
-                stopReason = "stopped: max steps"
             }
         } catch (e: CancellationException) {
             stopReason = lastStopReason.ifBlank { "stopped: user" }
@@ -374,6 +411,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
             stopReason = "stopped: error ${e.message}"
         } finally {
             lastImage = null
+            pendingImage = null
             lastStopReason = stopReason
             runtime.overlay.setAgentMode(false)
             if (!awaitingContinue) {
@@ -429,7 +467,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
             history.forEach { messages += ChatTurn(it.role, it.text) }
             messages += ChatTurn(
                 "user",
-                "REQUEST:\n$currentRequest\n${device.render()}\nFEED:\n$feedJson\n$feedNote\n${actionContext()}Reply with one JSON tool call. Use reply or done for questions that need no phone action.",
+                "REQUEST:\n$currentRequest\n${device.render()}\nFEED:\n$feedJson\n$feedNote\n${actionContext()}Reply with one JSON tool call, or a JSON array of up to 5 tool calls. Prefer open_url, download_url, launch_app, scroll_to, and wait_for over tapping through UIs. Use reply or done for questions that need no phone action.",
             )
             val out = StringBuilder()
             runtime.engines.llama.generate(
@@ -452,7 +490,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         messages.put(
             JSONObject().put("role", "user").put(
                 "content",
-                "User request:\n$currentRequest\n${device.render()}\nCurrent screen feed (use #index to tap):\n$feedJson\n$feedNote\n${actionContext()}",
+                "User request:\n$currentRequest\n${device.render()}\nCurrent screen feed (use #index to tap):\n$feedJson\n$feedNote\n${actionContext()}You may return up to 5 tool calls. Prefer open_url, download_url, launch_app, scroll_to, and wait_for over tapping through UIs.",
             ),
         )
         val body = runtime.client.chat(
@@ -467,37 +505,47 @@ class AgentLoop(private val runtime: CtrlRuntime) {
     private suspend fun execute(call: ToolCall): String {
         val a11y = CtrlAccessibilityService.instance ?: return "accessibility unavailable"
         return try {
-            withContext(Dispatchers.Main) {
-                when (call) {
-                    is ToolCall.Tap -> {
-                        val ok = if (call.index != null) a11y.tapIndex(call.index, call.longPress)
-                        else if (call.x != null && call.y != null) a11y.tapPoint(call.x, call.y, call.longPress)
-                        else false
-                        if (ok) "ok" else "tap failed"
-                    }
-                    is ToolCall.TypeText -> {
-                        val allowPaste = clipboardFallbacks < 3
-                        val typed = a11y.setText(call.index, call.text, allowPaste)
-                        if (typed.startsWith("pasted")) clipboardFallbacks++
-                        if (!allowPaste && typed == "set_text ignored by app") {
-                            "clipboard fallback cap reached"
-                        } else {
-                            typed
+            when (call) {
+                is ToolCall.Screenshot -> captureAndHoldScreenshot()
+                is ToolCall.DownloadUrl -> downloadNow(call)
+                is ToolCall.Wait -> {
+                    delay(call.ms.coerceIn(50, 10_000).toLong())
+                    "ok"
+                }
+                is ToolCall.WaitFor -> waitForText(a11y, call)
+                is ToolCall.ScrollTo -> withContext(Dispatchers.Main) { a11y.scrollTo(call.text) }
+                is ToolCall.Diagnostics -> withContext(Dispatchers.Main) { collectDiagnostics() }
+                else -> withContext(Dispatchers.Main) {
+                    when (call) {
+                        is ToolCall.Tap -> {
+                            when {
+                                call.index != null -> a11y.tapIndex(call.index, call.longPress)
+                                call.x != null && call.y != null ->
+                                    if (a11y.tapPoint(call.x, call.y, call.longPress)) "ok" else "tap failed: gesture dispatch failed"
+                                else -> "tap failed: missing index or coordinates"
+                            }
                         }
+                        is ToolCall.TypeText -> {
+                            val allowPaste = clipboardFallbacks < 3
+                            val typed = a11y.setText(call.index, call.text, allowPaste)
+                            if (typed.startsWith("pasted")) clipboardFallbacks++
+                            if (!allowPaste && typed == "set_text ignored by app") {
+                                "clipboard fallback cap reached"
+                            } else {
+                                typed
+                            }
+                        }
+                        is ToolCall.Swipe -> if (a11y.swipe(call.x1, call.y1, call.x2, call.y2, call.durationMs)) "ok" else "swipe failed"
+                        is ToolCall.Scroll -> if (a11y.scroll(call.index, call.direction)) "ok" else "scroll failed"
+                        is ToolCall.Global -> if (a11y.global(call.action)) "ok" else "global failed"
+                        is ToolCall.OpenApp -> if (a11y.openApp(call.target)) "launched ${call.target}" else "open_app failed"
+                        is ToolCall.LaunchApp -> if (a11y.openApp(call.target)) "launched ${call.target}" else "launch_app failed"
+                        is ToolCall.OpenUrl -> if (a11y.openUrl(call.url)) "opened ${call.url}" else "open_url failed"
+                        is ToolCall.AskUser -> "asked user"
+                        is ToolCall.Done -> "done"
+                        is ToolCall.Reply -> "replied"
+                        else -> "unsupported ${call.name}"
                     }
-                    is ToolCall.Swipe -> if (a11y.swipe(call.x1, call.y1, call.x2, call.y2, call.durationMs)) "ok" else "swipe failed"
-                    is ToolCall.Scroll -> if (a11y.scroll(call.index, call.direction)) "ok" else "scroll failed"
-                    is ToolCall.Global -> if (a11y.global(call.action)) "ok" else "global failed"
-                    is ToolCall.OpenApp -> if (a11y.openApp(call.target)) "ok" else "open_app failed"
-                    is ToolCall.Wait -> {
-                        delay(call.ms.coerceIn(50, 10_000).toLong())
-                        "ok"
-                    }
-                    is ToolCall.Screenshot -> "screenshot requested"
-                    is ToolCall.AskUser -> "asked user"
-                    is ToolCall.Done -> "done"
-                    is ToolCall.Reply -> "replied"
-                    is ToolCall.Diagnostics -> collectDiagnostics()
                 }
             }
         } catch (e: CancellationException) {
@@ -505,6 +553,76 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         } catch (e: Exception) {
             "error: ${e.message}"
         }
+    }
+
+    private suspend fun captureAndHoldScreenshot(): String {
+        if (!runtime.settings.screenshotsEnabled) return "screenshot failed: screenshots disabled"
+        val shot = captureScreenshot()
+        if (shot.jpeg == null || shot.base64.isNullOrBlank()) {
+            return shot.error ?: "screenshot failed"
+        }
+        val config = runtime.settings.currentConfig()
+        val visionOk = modelSupportsVision(config.provider)
+        pendingImage = if (visionOk) shot.base64 else null
+        return if (visionOk) {
+            "screenshot captured and attached to the next request"
+        } else {
+            "screenshot captured, but ${config.model.ifBlank { "the selected model" }} is not vision-capable; feed only"
+        }
+    }
+
+    private suspend fun downloadNow(call: ToolCall.DownloadUrl): String {
+        val (url, filename) = resolveDownloadUrl(call)
+        runtime.progress = "Downloading $filename"
+        runtime.notifyChanged()
+        val result = withContext(Dispatchers.IO) {
+            downloader.download(url, filename) { progress ->
+                runtime.progress = progress.message
+                runtime.notifyChanged()
+            }
+        }
+        return if (result.ok) "downloaded $filename to Downloads" else result.message
+    }
+
+    private fun resolveDownloadUrl(call: ToolCall.DownloadUrl): Pair<String, String> {
+        var url = call.url.trim()
+        var filename = call.filename.trim()
+        if (HfLinks.isHuggingFace(url)) {
+            val repo = HfResolver.repoFromUrl(url)
+            val file = HfResolver.fileFromUrl(url) ?: filename.ifBlank { null }
+            if (repo != null && file.isNullOrBlank()) {
+                val api = try {
+                    downloader.fetchText(HfLinks.apiUrl(repo))
+                } catch (_: Exception) {
+                    null
+                }
+                url = HfResolver.downloadUrl(url, filename, api)
+                filename = filename.ifBlank { HfResolver.fileFromUrl(url).orEmpty() }
+            } else {
+                url = HfResolver.downloadUrl(url, filename)
+                filename = filename.ifBlank { file.orEmpty() }
+            }
+        }
+        if (filename.isBlank()) filename = url.substringAfterLast('/').substringBefore('?').ifBlank { "download.bin" }
+        return url to filename
+    }
+
+    private suspend fun waitForText(a11y: CtrlAccessibilityService, call: ToolCall.WaitFor): String {
+        val timeout = call.timeoutMs.coerceIn(250, 30_000)
+        val started = System.currentTimeMillis()
+        while (System.currentTimeMillis() - started < timeout) {
+            val found = try {
+                withContext(Dispatchers.Main) {
+                    a11y.currentFeed()
+                    a11y.feedContains(call.text)
+                }
+            } catch (_: Exception) {
+                false
+            }
+            if (found) return "found ${call.text}"
+            delay(250)
+        }
+        return "wait_for failed: '${call.text}' not found"
     }
 
     private suspend fun awaitConfirm(reason: String): Boolean {
@@ -520,15 +638,9 @@ class AgentLoop(private val runtime: CtrlRuntime) {
     }
 
     private fun modelSupportsVision(provider: ProviderId): Boolean {
-        if (provider == ProviderId.LOCAL) return false
         val model = runtime.settings.model(provider)
         val cached = runtime.settings.cachedModelsJson(provider)
-        if (cached.isBlank() || model.isBlank()) return false
-        return try {
-            ProviderParsers.parseModels(provider, cached).firstOrNull { it.id == model }?.vision == true
-        } catch (_: Exception) {
-            false
-        }
+        return VisionSupport.isVisionCapable(provider, model, cached)
     }
 
     private fun describe(call: ToolCall): String = when (call) {
@@ -538,6 +650,11 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         is ToolCall.Scroll -> "scroll ${call.direction}"
         is ToolCall.Global -> "global ${call.action}"
         is ToolCall.OpenApp -> "open ${call.target}"
+        is ToolCall.LaunchApp -> "launch ${call.target}"
+        is ToolCall.OpenUrl -> "open_url ${call.url}"
+        is ToolCall.DownloadUrl -> "download ${call.filename.ifBlank { call.url }}"
+        is ToolCall.ScrollTo -> "scroll_to ${call.text}"
+        is ToolCall.WaitFor -> "wait_for ${call.text}"
         is ToolCall.Wait -> "wait ${call.ms}"
         is ToolCall.Screenshot -> "screenshot"
         is ToolCall.AskUser -> "ask"
@@ -584,7 +701,15 @@ class AgentLoop(private val runtime: CtrlRuntime) {
 
     private suspend fun readFeed(a11y: CtrlAccessibilityService): FeedSnapshot {
         return try {
-            withContext(Dispatchers.Main) { a11y.currentFeed() }
+            var feed = withContext(Dispatchers.Main) { a11y.currentFeed() }
+            if (ChromeFeed.needsRefresh(feed, runtime.settings.sparseThreshold)) {
+                repeat(10) {
+                    delay(200)
+                    feed = withContext(Dispatchers.Main) { a11y.currentFeed() }
+                    if (!ChromeFeed.needsRefresh(feed, runtime.settings.sparseThreshold)) return feed
+                }
+            }
+            feed
         } catch (e: Exception) {
             runtime.log.append("FEED_ERROR ${e.message}")
             runtime.feed
@@ -682,7 +807,14 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         }
         if (runtime.capture.ready) {
             val projected = try {
-                withContext(Dispatchers.IO) { runtime.capture.capture() }
+                withContext(Dispatchers.IO) {
+                    runtime.overlay.hideForCapture()
+                    try {
+                        runtime.capture.capture()
+                    } finally {
+                        runtime.overlay.restoreAfterCapture()
+                    }
+                }
             } catch (e: Exception) {
                 runtime.capture.stop()
                 ScreenshotResult(null, null, false, e.message ?: "projection screenshot failed")
@@ -695,7 +827,14 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         repeat(40) {
             if (runtime.capture.ready) {
                 return try {
-                    withContext(Dispatchers.IO) { runtime.capture.capture() }
+                    withContext(Dispatchers.IO) {
+                        runtime.overlay.hideForCapture()
+                        try {
+                            runtime.capture.capture()
+                        } finally {
+                            runtime.overlay.restoreAfterCapture()
+                        }
+                    }
                 } catch (e: Exception) {
                     ScreenshotResult(null, null, false, e.message ?: "screenshot failed after consent")
                 }
@@ -709,7 +848,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         val a11y = CtrlAccessibilityService.instance
         val feed = runtime.feed
         val report = DiagnosticsReport(
-            versionName = "0.1.5",
+            versionName = "0.1.6",
             feedPackage = feed.packageName.ifBlank { "unknown" },
             feedNodes = feed.nodes.size,
             feedMeaningful = feed.meaningfulCount,
@@ -731,13 +870,17 @@ class AgentLoop(private val runtime: CtrlRuntime) {
     }
 
     companion object {
-        const val SYSTEM_PROMPT = """You operate an Android phone through CTRL. You receive a compact accessibility feed. Each node has index i. Prefer tap/type by index.
-Tools: tap {index|x,y,long}, type {text,index}, swipe {x1,y1,x2,y2}, scroll {index,direction}, global {action: back|home|recents|notifications|quick_settings}, open_app {target}, wait {ms}, screenshot, diagnostics, reply {text}, ask_user {question}, done {summary}.
+        const val SYSTEM_PROMPT = """You operate an Android phone through CTRL. You receive a compact accessibility feed. Each node has index i. Prefer tap/type by index. Use coordinate taps only as a fallback.
+Prefer high-level actions over tapping through UIs: open_url {url}, download_url {url,filename}, launch_app {package or name}, scroll_to {text}, wait_for {text,timeout}.
+For Hugging Face files, resolve the repo with https://huggingface.co/api/models/<repo> (siblings) and call download_url with the /resolve/main/<file> link.
+You may return up to 5 actions in one response. They run in order and count as one step.
+Tools: tap {index|x,y,long}, type {text,index}, swipe {x1,y1,x2,y2}, scroll {index,direction}, global {action: back|home|recents|notifications|quick_settings}, open_app {target}, launch_app {target}, open_url {url}, download_url {url,filename}, scroll_to {text}, wait_for {text,timeout}, wait {ms}, screenshot, diagnostics, reply {text}, ask_user {question}, done {summary}.
 If the user asks a question about CTRL itself, what is broken, or anything that needs no phone action, call diagnostics and/or reply. Do not tap or open apps for those questions.
 Each step includes device_state with keyguardLocked, isInteractive, and foregroundPackage. The phone is locked only when keyguardLocked=true. Do not infer lock from SystemUI, status bar, or notification shade nodes.
 Never type into password fields. Ask before send, pay, delete, uninstall, or permission changes.
 Read the last action result. If type did not land, do not keep retrying the same type call.
-If the feed is sparse, call screenshot. When finished, call done or reply."""
+If a tap N failed, read why and pick another index or the clickable ancestor. If the feed is sparse, call screenshot. When finished, call done or reply.
+If the CTRL chat panel is covering the target, tap its minimize button."""
 
         val TOOLS: JSONArray = JSONArray().apply {
             fun tool(name: String, desc: String, props: JSONObject, required: List<String> = emptyList()) {
@@ -779,9 +922,21 @@ If the feed is sparse, call screenshot. When finished, call done or reply."""
                 .put("action", JSONObject().put("type", "string")), listOf("action"))
             tool("open_app", "Open an app by name or package", JSONObject()
                 .put("target", JSONObject().put("type", "string")), listOf("target"))
+            tool("launch_app", "Launch an app by package or name", JSONObject()
+                .put("target", JSONObject().put("type", "string")), listOf("target"))
+            tool("open_url", "Open a URL in the browser", JSONObject()
+                .put("url", JSONObject().put("type", "string")), listOf("url"))
+            tool("download_url", "Download a file straight to Downloads", JSONObject()
+                .put("url", JSONObject().put("type", "string"))
+                .put("filename", JSONObject().put("type", "string")), listOf("url"))
+            tool("scroll_to", "Scroll until text is visible", JSONObject()
+                .put("text", JSONObject().put("type", "string")), listOf("text"))
+            tool("wait_for", "Wait until text appears", JSONObject()
+                .put("text", JSONObject().put("type", "string"))
+                .put("timeout", JSONObject().put("type", "integer")), listOf("text"))
             tool("wait", "Wait milliseconds", JSONObject()
                 .put("ms", JSONObject().put("type", "integer")))
-            tool("screenshot", "Request a screenshot fallback", JSONObject())
+            tool("screenshot", "Capture a screenshot and attach it to the next request", JSONObject())
             tool("diagnostics", "Return CTRL feed stats, windows, permissions, and last errors", JSONObject())
             tool("reply", "Answer the user without taking a phone action", JSONObject()
                 .put("text", JSONObject().put("type", "string")), listOf("text"))

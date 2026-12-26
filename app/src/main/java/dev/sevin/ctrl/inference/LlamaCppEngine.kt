@@ -127,7 +127,7 @@ class LlamaCppEngine(private val context: Context) : InferenceEngine {
         const val TOOL_GRAMMAR = """
 root ::= object
 object ::= "{" ws "\"tool\"" ws ":" ws toolname ws "," ws "\"arguments\"" ws ":" ws args ws "}"
-toolname ::= "\"tap\"" | "\"type\"" | "\"swipe\"" | "\"scroll\"" | "\"global\"" | "\"open_app\"" | "\"wait\"" | "\"screenshot\"" | "\"ask_user\"" | "\"done\"" | "\"reply\"" | "\"diagnostics\""
+toolname ::= "\"tap\"" | "\"type\"" | "\"swipe\"" | "\"scroll\"" | "\"global\"" | "\"open_app\"" | "\"launch_app\"" | "\"open_url\"" | "\"download_url\"" | "\"scroll_to\"" | "\"wait_for\"" | "\"wait\"" | "\"screenshot\"" | "\"ask_user\"" | "\"done\"" | "\"reply\"" | "\"diagnostics\""
 args ::= "{" ws (pair (ws "," ws pair)*)? ws "}"
 pair ::= string ws ":" ws value
 value ::= string | number | "true" | "false" | "null"

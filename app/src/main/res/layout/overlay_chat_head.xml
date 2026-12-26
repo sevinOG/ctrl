@@ -24,6 +24,28 @@
             android:textColor="@color/ctrl_bg"
             android:textSize="13sp"
             android:textStyle="bold" />
+
+        <View
+            android:id="@+id/runDot"
+            android:layout_width="10dp"
+            android:layout_height="10dp"
+            android:layout_gravity="top|end"
+            android:layout_margin="4dp"
+            android:background="@drawable/bg_run_dot"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/playBadge"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:layout_gravity="bottom|end"
+            android:background="@drawable/bg_play_badge"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:text="▶"
+            android:textColor="@color/ctrl_bg"
+            android:textSize="9sp"
+            android:visibility="gone" />
     </FrameLayout>
 
     <LinearLayout
@@ -152,6 +174,14 @@
                 android:layout_height="36dp"
                 android:minWidth="0dp"
                 android:text="Stop" />
+
+            <Button
+                android:id="@+id/btnContinue"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:text="Continue"
+                android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

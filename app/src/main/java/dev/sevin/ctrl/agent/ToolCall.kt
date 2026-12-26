@@ -44,6 +44,32 @@ sealed class ToolCall {
         override val name: String = "open_app"
     }
 
+    data class LaunchApp(val target: String) : ToolCall() {
+        override val name: String = "launch_app"
+    }
+
+    data class OpenUrl(val url: String) : ToolCall() {
+        override val name: String = "open_url"
+    }
+
+    data class DownloadUrl(
+        val url: String,
+        val filename: String = "",
+    ) : ToolCall() {
+        override val name: String = "download_url"
+    }
+
+    data class ScrollTo(val text: String) : ToolCall() {
+        override val name: String = "scroll_to"
+    }
+
+    data class WaitFor(
+        val text: String,
+        val timeoutMs: Int = 8000,
+    ) : ToolCall() {
+        override val name: String = "wait_for"
+    }
+
     data class Wait(val ms: Int = 500) : ToolCall() {
         override val name: String = "wait"
     }

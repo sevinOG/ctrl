@@ -30,7 +30,8 @@ class OnboardingActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (CtrlApp.instance.runtime.settings.onboardingDone) {
+        val rerun = intent?.getBooleanExtra(EXTRA_RERUN, false) == true
+        if (CtrlApp.instance.runtime.settings.onboardingDone && !rerun) {
             startActivity(Intent(this, MainActivity::class.java))
             finish()
             return
@@ -56,6 +57,9 @@ class OnboardingActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnA11y).setOnClickListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        findViewById<Button>(R.id.btnProvider).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
         }
         findViewById<Button>(R.id.btnCapture).setOnClickListener {
             if (ScreenCaptureActivity.launching || CtrlApp.instance.runtime.capture.ready) {
@@ -92,6 +96,19 @@ class OnboardingActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.stepA11y).text = "Accessibility: ${if (a11y) "enabled" else "needed"}"
         findViewById<TextView>(R.id.stepCapture).text =
             "Screen capture: ${if (cap) "granted" else "optional until a screenshot is needed"}"
+        val settings = CtrlApp.instance.runtime.settings
+        val provider = settings.selectedProvider
+        val ready = when (provider) {
+            dev.sevin.ctrl.provider.ProviderId.LOCAL -> settings.ggufUri.isNotBlank()
+            dev.sevin.ctrl.provider.ProviderId.WAERHOUSE -> settings.waerhouseUrl.isNotBlank()
+            else -> settings.apiKey(provider).isNotBlank() && settings.model(provider).isNotBlank()
+        }
+        findViewById<TextView>(R.id.stepProvider).text =
+            "Provider: ${provider.displayName} (${if (ready) "ready" else "needs key or model"})"
+    }
+
+    companion object {
+        const val EXTRA_RERUN = "rerun_setup"
     }
 
     private fun accessibilityEnabled(): Boolean {
