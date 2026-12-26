@@ -45,7 +45,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         startLoop()
     }
 
-    fun stop() {
+    fun stop(message: String = "Stopped.", logLine: String = "STOP") {
         stopFlag.set(true)
         pauseFlag.set(false)
         runtime.engines.llama.stop()
@@ -56,8 +56,8 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         } catch (_: Exception) {
         }
         runtime.progress = "Stopped"
-        runtime.append("system", "Stopped.")
-        runtime.log.append("STOP")
+        runtime.append("system", message)
+        runtime.log.append(logLine)
         runtime.notifyChanged()
     }
 

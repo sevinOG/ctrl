@@ -167,6 +167,13 @@
             android:text="Allow screenshot fallback"
             android:textColor="@color/ctrl_text" />
 
+        <CheckBox
+            android:id="@+id/chatHeadEnabled"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Show chat head"
+            android:textColor="@color/ctrl_text" />
+
         <EditText
             android:id="@+id/maxSteps"
             android:layout_width="match_parent"

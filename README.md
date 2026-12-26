@@ -7,15 +7,15 @@ minSdk 28 · targetSdk 35 · Kotlin · Gradle
 
 ## What it does
 
-- Chat in the main activity, plus a floating chat head (`SYSTEM_ALERT_WINDOW`) that expands into a compact panel.
-- A persistent foreground notification with Open chat, Stop/Pause, and inline reply (`RemoteInput`).
+- Chat in the main activity, plus a compact floating chat head (`SYSTEM_ALERT_WINDOW`) that expands into a small panel. Drag the bubble to a bottom-center close target, or fling it off a side edge, to hide it. After a drag it otherwise snaps to the nearest side with haptic feedback.
+- A persistent foreground notification with Show chat head, Quit CTRL, Stop/Pause, and inline reply (`RemoteInput`). Main chat and Settings also have a Show chat head toggle.
 - Control through an `AccessibilityService`: tap, long-press, swipe, scroll, set text, global actions, and open app by name or package.
 - Primary perception is a compact text feed of the active window, with short indices so the model can say `tap #12`.
 - Screenshot fallback via MediaProjection when the model asks or the feed is sparse. `FLAG_SECURE` black frames are detected and reported to the model.
 - A bounded agent loop with a Stop button that always works. Step progress is shown in the chat head.
 - Confirm dialogs before send, pay/buy/checkout, delete, uninstall, and permission/settings-looking actions. Password fields are never auto-typed.
 - Local action log.
-- Chat history is stored as text-only JSON lines in `filesDir` and restored on launch. A Clear chat button wipes it. Screenshots and base64 payloads are never kept in history or logs.
+- Chat history is stored as text-only JSON lines in `filesDir`, flushed to disk on every message, and restored on launch. A Clear chat button wipes it. Screenshots and base64 payloads are never kept in history or logs.
 - If the process dies mid-run, the next launch shows that the last run was interrupted and does not resume actions.
 
 ## Providers
@@ -117,5 +117,6 @@ Unit tests cover:
 - provider config / key-check parsing
 - `InferenceEngine` with a fake engine
 - chat history persistence and interrupted-run state
+- chat-head snap, magnet, and fling-dismiss math
 
 On-device native inference cannot be runtime-tested in CI or this VM. The debug build compiles the llama.cpp JNI library for `arm64-v8a`; loading a GGUF and generating tokens still needs a real phone.

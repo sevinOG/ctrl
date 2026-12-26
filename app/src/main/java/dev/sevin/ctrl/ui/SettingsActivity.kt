@@ -103,6 +103,8 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<EditText>(R.id.threads).setText(settings.threads.toString())
         findViewById<EditText>(R.id.gpuLayers).setText(settings.gpuLayers.toString())
         findViewById<CheckBox>(R.id.screenshotsEnabled).isChecked = settings.screenshotsEnabled
+        findViewById<CheckBox>(R.id.chatHeadEnabled).isChecked =
+            CtrlApp.instance.runtime.overlay.showing || settings.chatHeadVisible
         findViewById<EditText>(R.id.maxSteps).setText(settings.maxSteps.toString())
         findViewById<EditText>(R.id.sparseThreshold).setText(settings.sparseThreshold.toString())
     }
@@ -126,6 +128,23 @@ class SettingsActivity : AppCompatActivity() {
         settings.screenshotsEnabled = findViewById<CheckBox>(R.id.screenshotsEnabled).isChecked
         settings.maxSteps = findViewById<EditText>(R.id.maxSteps).text.toString().toIntOrNull() ?: 12
         settings.sparseThreshold = findViewById<EditText>(R.id.sparseThreshold).text.toString().toIntOrNull() ?: 6
+        applyChatHead(findViewById<CheckBox>(R.id.chatHeadEnabled).isChecked)
+    }
+
+    private fun applyChatHead(visible: Boolean) {
+        val runtime = CtrlApp.instance.runtime
+        if (visible) {
+            if (!android.provider.Settings.canDrawOverlays(this)) return
+            runtime.settings.chatHeadVisible = true
+            dev.sevin.ctrl.service.CtrlForegroundService.start(
+                this,
+                dev.sevin.ctrl.service.CtrlForegroundService.ACTION_SHOW_HEAD,
+            )
+        } else if (runtime.overlay.showing) {
+            runtime.overlay.dismissFromUser()
+        } else {
+            runtime.settings.chatHeadVisible = false
+        }
     }
 
     private fun currentDraft() = settings.currentConfig().copy(

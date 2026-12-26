@@ -5,21 +5,26 @@
 
     <TextView
         android:id="@+id/bubble"
-        android:layout_width="56dp"
-        android:layout_height="56dp"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
         android:background="@drawable/bg_chat_head"
+        android:elevation="4dp"
         android:gravity="center"
+        android:includeFontPadding="false"
+        android:padding="0dp"
         android:text="C"
         android:textColor="@color/ctrl_bg"
+        android:textSize="16sp"
         android:textStyle="bold" />
 
     <LinearLayout
         android:id="@+id/panel"
-        android:layout_width="300dp"
-        android:layout_height="420dp"
+        android:layout_width="248dp"
+        android:layout_height="300dp"
         android:background="@drawable/bg_panel"
+        android:elevation="6dp"
         android:orientation="vertical"
-        android:padding="10dp"
+        android:padding="8dp"
         android:visibility="gone">
 
         <LinearLayout
@@ -34,17 +39,21 @@
                 android:layout_weight="1"
                 android:text="CTRL"
                 android:textColor="@color/ctrl_accent"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <Spinner
                 android:id="@+id/providerQuick"
-                android:layout_width="140dp"
+                android:layout_width="120dp"
                 android:layout_height="wrap_content" />
 
             <Button
                 android:id="@+id/btnCollapse"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
                 android:text="–" />
         </LinearLayout>
 
@@ -53,7 +62,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textColor="@color/ctrl_muted"
-            android:textSize="12sp" />
+            android:textSize="11sp" />
 
         <ScrollView
             android:id="@+id/chatScroll"
@@ -66,7 +75,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:textColor="@color/ctrl_text"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
         </ScrollView>
 
         <LinearLayout
@@ -80,7 +89,8 @@
                 android:id="@+id/confirmText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textColor="@color/ctrl_danger" />
+                android:textColor="@color/ctrl_danger"
+                android:textSize="12sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -90,14 +100,14 @@
                 <Button
                     android:id="@+id/btnConfirm"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="36dp"
                     android:layout_weight="1"
                     android:text="Confirm" />
 
                 <Button
                     android:id="@+id/btnDeny"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="36dp"
                     android:layout_weight="1"
                     android:text="Deny" />
             </LinearLayout>
@@ -117,18 +127,21 @@
                 android:imeOptions="actionSend"
                 android:inputType="text"
                 android:textColor="@color/ctrl_text"
-                android:textColorHint="@color/ctrl_muted" />
+                android:textColorHint="@color/ctrl_muted"
+                android:textSize="13sp" />
 
             <Button
                 android:id="@+id/btnSend"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
                 android:text="Go" />
 
             <Button
                 android:id="@+id/btnStop"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
                 android:text="Stop" />
         </LinearLayout>
     </LinearLayout>

@@ -26,7 +26,9 @@ class CtrlForegroundService : Service() {
         super.onCreate()
         createChannel()
         startAsForeground()
-        CtrlApp.instance.runtime.overlay.show()
+        if (CtrlApp.instance.runtime.settings.chatHeadVisible) {
+            CtrlApp.instance.runtime.overlay.show()
+        }
         CtrlApp.instance.runtime.addListener(refresh)
     }
 
@@ -49,6 +51,9 @@ class CtrlForegroundService : Service() {
             }
             ACTION_CONFIRM -> CtrlApp.instance.runtime.agent.resolveConfirm(true)
             ACTION_DENY -> CtrlApp.instance.runtime.agent.resolveConfirm(false)
+            ACTION_SHOW_HEAD -> showChatHead()
+            ACTION_HIDE_HEAD -> CtrlApp.instance.runtime.overlay.dismissFromUser()
+            ACTION_QUIT -> quitFully()
             ACTION_CAPTURE -> {
                 val code = intent.getIntExtra(EXTRA_CODE, 0)
                 val data = if (Build.VERSION.SDK_INT >= 33) {
@@ -73,6 +78,23 @@ class CtrlForegroundService : Service() {
         CtrlApp.instance.runtime.removeListener(refresh)
         CtrlApp.instance.runtime.overlay.hide()
         super.onDestroy()
+    }
+
+    private fun showChatHead() {
+        val runtime = CtrlApp.instance.runtime
+        runtime.settings.chatHeadVisible = true
+        runtime.overlay.show()
+    }
+
+    private fun quitFully() {
+        val runtime = CtrlApp.instance.runtime
+        if (runtime.agent.running) runtime.agent.stop()
+        runtime.settings.chatHeadVisible = false
+        runtime.overlay.hide()
+        runtime.capture.stop()
+        runtime.log.append("QUIT CTRL")
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     private fun startAsForeground() {
@@ -119,19 +141,33 @@ class CtrlForegroundService : Service() {
             this, 4, Intent(this, CtrlForegroundService::class.java).setAction(ACTION_REPLY),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
         )
+        val showHead = PendingIntent.getService(
+            this, 7, Intent(this, CtrlForegroundService::class.java).setAction(ACTION_SHOW_HEAD),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val quit = PendingIntent.getService(
+            this, 8, Intent(this, CtrlForegroundService::class.java).setAction(ACTION_QUIT),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val remote = RemoteInput.Builder(KEY_REPLY).setLabel(getString(R.string.action_reply)).build()
         val replyAction = NotificationCompat.Action.Builder(
             0, getString(R.string.action_reply), replyIntent,
         ).addRemoteInput(remote).build()
 
+        val idle = if (runtime.overlay.showing) {
+            getString(R.string.notif_idle)
+        } else {
+            getString(R.string.notif_head_hidden)
+        }
         val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_ctrl)
             .setContentTitle(getString(R.string.notif_title))
-            .setContentText(runtime.progress.ifBlank { getString(R.string.notif_idle) })
+            .setContentText(runtime.progress.takeIf { it.isNotBlank() && it != "Idle" } ?: idle)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .addAction(0, getString(R.string.action_open_chat), open)
+            .addAction(0, getString(R.string.action_show_head), showHead)
+            .addAction(0, getString(R.string.action_quit), quit)
             .addAction(0, getString(R.string.action_stop), stop)
             .addAction(
                 0,
@@ -174,7 +210,16 @@ class CtrlForegroundService : Service() {
         const val ACTION_CONFIRM = "dev.sevin.ctrl.CONFIRM"
         const val ACTION_DENY = "dev.sevin.ctrl.DENY"
         const val ACTION_CAPTURE = "dev.sevin.ctrl.CAPTURE"
+        const val ACTION_SHOW_HEAD = "dev.sevin.ctrl.SHOW_HEAD"
+        const val ACTION_HIDE_HEAD = "dev.sevin.ctrl.HIDE_HEAD"
+        const val ACTION_QUIT = "dev.sevin.ctrl.QUIT"
         const val EXTRA_CODE = "code"
         const val EXTRA_DATA = "data"
+
+        fun start(context: android.content.Context, action: String? = null) {
+            val intent = Intent(context, CtrlForegroundService::class.java)
+            if (action != null) intent.action = action
+            androidx.core.content.ContextCompat.startForegroundService(context, intent)
+        }
     }
 }

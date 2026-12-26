@@ -12,11 +12,11 @@ import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import dev.sevin.ctrl.ChatMessage
@@ -44,7 +44,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnLog).setOnClickListener {
             startActivity(Intent(this, ActionLogActivity::class.java))
         }
-        findViewById<Button>(R.id.btnOverlay).setOnClickListener { startOverlay() }
+        findViewById<Switch>(R.id.switchChatHead).setOnCheckedChangeListener { _, checked ->
+            setChatHeadVisible(checked)
+        }
         findViewById<Button>(R.id.btnStop).setOnClickListener {
             CtrlApp.instance.runtime.agent.stop()
         }
@@ -93,12 +95,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startOverlay() {
-        if (!Settings.canDrawOverlays(this)) {
-            startActivity(Intent(this, OnboardingActivity::class.java))
-            return
+    private fun setChatHeadVisible(visible: Boolean) {
+        val runtime = CtrlApp.instance.runtime
+        if (visible) {
+            if (!Settings.canDrawOverlays(this)) {
+                findViewById<Switch>(R.id.switchChatHead).isChecked = false
+                startActivity(Intent(this, OnboardingActivity::class.java))
+                return
+            }
+            runtime.settings.chatHeadVisible = true
+            CtrlForegroundService.start(this, CtrlForegroundService.ACTION_SHOW_HEAD)
+        } else if (runtime.overlay.showing) {
+            runtime.overlay.dismissFromUser()
+        } else {
+            runtime.settings.chatHeadVisible = false
         }
-        ContextCompat.startForegroundService(this, Intent(this, CtrlForegroundService::class.java))
     }
 
     private fun bindCrashBanner() {
@@ -169,6 +180,12 @@ class MainActivity : AppCompatActivity() {
         val provider = runtime.settings.selectedProvider.displayName
         findViewById<TextView>(R.id.statusText).text =
             "${runtime.progress} · $provider · $a11y · $overlay"
+        val toggle = findViewById<Switch>(R.id.switchChatHead)
+        if (toggle.isChecked != runtime.overlay.showing) {
+            toggle.setOnCheckedChangeListener(null)
+            toggle.isChecked = runtime.overlay.showing
+            toggle.setOnCheckedChangeListener { _, checked -> setChatHeadVisible(checked) }
+        }
         findViewById<RecyclerView>(R.id.chatList).scrollToPosition((adapter.itemCount - 1).coerceAtLeast(0))
         bindCrashBanner()
     }

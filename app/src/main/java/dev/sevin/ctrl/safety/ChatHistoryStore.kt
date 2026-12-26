@@ -3,6 +3,7 @@ package dev.sevin.ctrl.safety
 import dev.sevin.ctrl.ChatMessage
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 
 /**
  * Text-only chat history. Images and base64 payloads are never written.
@@ -37,7 +38,10 @@ class ChatHistoryStore(private val file: File) {
             .put("role", safe.role)
             .put("text", safe.text)
             .toString()
-        file.appendText(line + "\n")
+        FileOutputStream(file, true).use { out ->
+            out.write((line + "\n").toByteArray(Charsets.UTF_8))
+            out.fd.sync()
+        }
         trimIfNeeded()
     }
 
@@ -50,12 +54,20 @@ class ChatHistoryStore(private val file: File) {
                 .put("text", sanitize(msg.text))
                 .toString()
         }
-        file.writeText(if (body.isEmpty()) "" else body + "\n")
+        writeSynced(if (body.isEmpty()) "" else body + "\n")
     }
 
     @Synchronized
     fun clear() {
-        if (file.exists()) file.writeText("")
+        writeSynced("")
+    }
+
+    private fun writeSynced(body: String) {
+        file.parentFile?.mkdirs()
+        FileOutputStream(file, false).use { out ->
+            out.write(body.toByteArray(Charsets.UTF_8))
+            out.fd.sync()
+        }
     }
 
     private fun trimIfNeeded() {

@@ -27,6 +27,10 @@ class SecureSettings(context: Context) {
         get() = prefs.getBoolean("screenshots", true)
         set(value) { prefs.edit().putBoolean("screenshots", value).apply() }
 
+    var chatHeadVisible: Boolean
+        get() = prefs.getBoolean("chat_head", true)
+        set(value) { commit(prefs.edit().putBoolean("chat_head", value), "chat_head") }
+
     var maxSteps: Int
         get() = prefs.getInt("max_steps", 12).coerceIn(1, 40)
         set(value) { prefs.edit().putInt("max_steps", value.coerceIn(1, 40)).apply() }

@@ -87,17 +87,17 @@
         </LinearLayout>
     </LinearLayout>
 
+    <Switch
+        android:id="@+id/switchChatHead"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Show chat head"
+        android:textColor="@color/ctrl_text" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/btnOverlay"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Start overlay" />
 
         <Button
             android:id="@+id/btnStop"
