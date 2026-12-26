@@ -8,4 +8,6 @@
     <color name="ctrl_danger">#FFFF6B6B</color>
     <color name="ctrl_user">#FF243140</color>
     <color name="ctrl_assistant">#FF1E2A24</color>
+    <color name="ctrl_primary_container">#FF1A3D2E</color>
+    <color name="ctrl_on_primary_container">#FF3DDC97</color>
 </resources>

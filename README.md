@@ -1,13 +1,13 @@
 # CTRL
 
-CTRL v0.1.6 is a native Android app that lets you chat with a model that operates the phone through Accessibility. It does not use root.
+CTRL v0.1.7 is a native Android app that lets you chat with a model that operates the phone through Accessibility. It does not use root.
 
 Package: `dev.sevin.ctrl`  
 minSdk 28 · targetSdk 35 · Kotlin · Gradle
 
 ## What it does
 
-- Chat in the main activity, plus a compact floating chat head (`SYSTEM_ALERT_WINDOW`) that expands into a small panel. The default bubble is 34dp with a 48dp touch target. Settings has a Chat head size slider from 28dp to 56dp. The bubble is hidden while CTRL's main activity is in the foreground so it does not cover the chat list. Drag the bubble to a bottom-center close target, or fling it off a side edge, to hide it. After a drag it otherwise snaps to the nearest side with haptic feedback.
+- Chat in the main activity with a Material 3 top app bar, compact status chips, left/right chat bubbles, and an input bar that respects the keyboard. Stop and Continue appear only when relevant. Clear chat is in the overflow menu. The floating chat head (`SYSTEM_ALERT_WINDOW`) expands into a small panel. The default bubble is 34dp with a 48dp touch target. Settings has a Chat head size slider from 28dp to 56dp. The bubble is hidden while CTRL's main activity is in the foreground so it does not cover the chat list. Drag the bubble to a bottom-center close target, or fling it off a side edge, to hide it. After a drag it otherwise snaps to the nearest side with haptic feedback.
 - A persistent foreground notification with Show chat head, Quit CTRL, Stop/Pause, and inline reply (`RemoteInput`). Main chat and Settings also have a Show chat head toggle.
 - Control through an `AccessibilityService`: tap, long-press, swipe, scroll, set text, global actions, open app, launch app, open URL, download URL, scroll to text, and wait for text. The model can return up to 5 actions in one response; they run in order and count as one step.
 - Primary perception is a compact text feed of the top non-CTRL app window, with short indices so the model can say `tap #12`. If a run starts from CTRL's own activity, CTRL moves to the background and waits for a non-CTRL window, falling back to the launcher. The feed never reports a blank package. CTRL overlay nodes are never used as targets. Type verifies the field text, pastes at most once, and reports a detailed result.
@@ -22,7 +22,7 @@ minSdk 28 · targetSdk 35 · Kotlin · Gradle
 - Confirm dialogs before send, pay/buy/checkout, delete, uninstall, permission/settings-looking actions, and downloads over 2 GB. Settings has **Auto-approve actions** (default off) and **Also auto-approve payments/purchases** (default off). Auto-approved actions are written to the action log and run report. Password fields are never auto-typed. The status line shows `auto` when auto-approve is on.
 - Settings has **Run setup again**, which relaunches onboarding for overlay, notifications, restricted settings, accessibility, provider/key setup, and screenshot consent without wiping chat or keys.
 - Local action log.
-- Chat history is stored as text-only JSON lines in `filesDir`, flushed to disk on every message, and restored on launch. A Clear chat button wipes it. Screenshots and base64 payloads are never kept in history or logs.
+- Chat history is stored as text-only JSON lines in `filesDir`, flushed to disk on every message, and restored on launch. Clear chat in the overflow menu wipes it. Screenshots and base64 payloads are never kept in history or logs.
 - If the process dies mid-run, the next launch shows that the last run was interrupted and does not resume actions.
 
 ## Providers
@@ -125,6 +125,7 @@ Unit tests cover:
 - `InferenceEngine` with a fake engine
 - chat history persistence and interrupted-run state
 - chat-head snap, magnet, and fling-dismiss math
+- chat bubble alignment, collapsible system/run-report cards, and Robolectric screenshots of the main chat, chat head panel, and Settings
 - target re-resolution and the agent loop guard
 - window selection, lock state, retry phrasing, diagnostics text, screenshot fallback order, and reply/diagnostics tool parsing
 - device_state lock reporting, SystemUI-only feed detection, step accounting, continue/retry phrasing, and run reports

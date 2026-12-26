@@ -848,7 +848,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         val a11y = CtrlAccessibilityService.instance
         val feed = runtime.feed
         val report = DiagnosticsReport(
-            versionName = "0.1.6",
+            versionName = "0.1.7",
             feedPackage = feed.packageName.ifBlank { "unknown" },
             feedNodes = feed.nodes.size,
             feedMeaningful = feed.meaningfulCount,

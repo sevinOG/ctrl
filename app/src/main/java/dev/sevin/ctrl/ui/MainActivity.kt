@@ -9,16 +9,18 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.chip.Chip
 import dev.sevin.ctrl.ChatMessage
 import dev.sevin.ctrl.CtrlApp
 import dev.sevin.ctrl.R
@@ -33,39 +35,54 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        WindowInsetsHelper.edgeToEdge(
+            this,
+            findViewById(R.id.mainRoot),
+            top = findViewById(R.id.toolbar),
+            bottom = findViewById(R.id.inputBar),
+        )
         adapter = ChatAdapter()
         val list = findViewById<RecyclerView>(R.id.chatList)
         list.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
         list.adapter = adapter
 
-        findViewById<Button>(R.id.btnSettings).setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
+        val toolbar = findViewById<MaterialToolbar>(R.id.toolbar)
+        toolbar.inflateMenu(R.menu.main_toolbar)
+        toolbar.overflowIcon?.setTint(getColor(R.color.ctrl_text))
+        toolbar.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                R.id.action_settings -> {
+                    startActivity(Intent(this, SettingsActivity::class.java)); true
+                }
+                R.id.action_log -> {
+                    startActivity(Intent(this, ActionLogActivity::class.java)); true
+                }
+                R.id.action_clear_chat -> {
+                    CtrlApp.instance.runtime.clearChat(); true
+                }
+                else -> false
+            }
         }
-        findViewById<Button>(R.id.btnLog).setOnClickListener {
-            startActivity(Intent(this, ActionLogActivity::class.java))
+        findViewById<Chip>(R.id.chipOverlay).setOnClickListener {
+            val chip = findViewById<Chip>(R.id.chipOverlay)
+            setChatHeadVisible(chip.isChecked)
         }
-        findViewById<Switch>(R.id.switchChatHead).setOnCheckedChangeListener { _, checked ->
-            setChatHeadVisible(checked)
-        }
-        findViewById<Button>(R.id.btnStop).setOnClickListener {
+        findViewById<MaterialButton>(R.id.btnStop).setOnClickListener {
             CtrlApp.instance.runtime.agent.stop("stopped: user", "stopped: user")
         }
-        findViewById<Button>(R.id.btnContinue).setOnClickListener {
+        findViewById<MaterialButton>(R.id.btnContinue).setOnClickListener {
             CtrlApp.instance.runtime.agent.continueRun()
         }
-        findViewById<Button>(R.id.btnClearChat).setOnClickListener {
-            CtrlApp.instance.runtime.clearChat()
-        }
-        findViewById<Button>(R.id.btnCrashView).setOnClickListener { viewCrash() }
-        findViewById<Button>(R.id.btnCrashCopy).setOnClickListener { copyCrash() }
-        findViewById<Button>(R.id.btnCrashShare).setOnClickListener { shareCrash() }
+        findViewById<View>(R.id.btnCrashView).setOnClickListener { viewCrash() }
+        findViewById<View>(R.id.btnCrashCopy).setOnClickListener { copyCrash() }
+        findViewById<View>(R.id.btnCrashShare).setOnClickListener { shareCrash() }
         val input = findViewById<EditText>(R.id.input)
         val send = {
             val text = input.text.toString()
             input.setText("")
             CtrlApp.instance.runtime.agent.submit(text)
         }
-        findViewById<Button>(R.id.btnSend).setOnClickListener { send() }
+        findViewById<ImageButton>(R.id.btnSend).setOnClickListener { send() }
         input.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) {
                 send(); true
@@ -113,7 +130,7 @@ class MainActivity : AppCompatActivity() {
         val runtime = CtrlApp.instance.runtime
         if (visible) {
             if (!Settings.canDrawOverlays(this)) {
-                findViewById<Switch>(R.id.switchChatHead).isChecked = false
+                findViewById<Chip>(R.id.chipOverlay).isChecked = false
                 startActivity(Intent(this, OnboardingActivity::class.java))
                 return
             }
@@ -189,24 +206,21 @@ class MainActivity : AppCompatActivity() {
     private fun render() {
         val runtime = CtrlApp.instance.runtime
         adapter.submit(runtime.messages.toList())
-        val a11y = if (CtrlAccessibilityService.instance != null) "accessibility on" else "accessibility off"
-        val overlay = if (runtime.settings.chatHeadVisible) "overlay on" else "overlay off"
-        val provider = runtime.settings.selectedProvider.displayName
-        findViewById<TextView>(R.id.statusText).text = dev.sevin.ctrl.agent.StatusLine.render(
-            runtime.progress,
-            provider,
-            a11y,
-            overlay,
-            runtime.settings.autoApproveActions,
-        )
-        val toggle = findViewById<Switch>(R.id.switchChatHead)
-        if (toggle.isChecked != runtime.settings.chatHeadVisible) {
-            toggle.setOnCheckedChangeListener(null)
-            toggle.isChecked = runtime.settings.chatHeadVisible
-            toggle.setOnCheckedChangeListener { _, checked -> setChatHeadVisible(checked) }
-        }
-        findViewById<Button>(R.id.btnContinue).visibility =
-            if (runtime.agent.canContinue) View.VISIBLE else View.GONE
+        val a11yOn = CtrlAccessibilityService.instance != null
+        findViewById<Chip>(R.id.chipProgress).text = runtime.progress.ifBlank { "Idle" }
+        findViewById<Chip>(R.id.chipProvider).text = runtime.settings.selectedProvider.displayName
+        findViewById<Chip>(R.id.chipA11y).text = if (a11yOn) "a11y on" else "a11y off"
+        val overlayChip = findViewById<Chip>(R.id.chipOverlay)
+        overlayChip.isChecked = runtime.settings.chatHeadVisible
+        overlayChip.text = if (runtime.settings.chatHeadVisible) "Chat head on" else "Chat head off"
+        findViewById<Chip>(R.id.chipAuto).visibility =
+            if (runtime.settings.autoApproveActions) View.VISIBLE else View.GONE
+        val running = runtime.agent.running
+        val canContinue = runtime.agent.canContinue
+        findViewById<View>(R.id.runActions).visibility =
+            if (running || canContinue) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.btnStop).visibility = if (running) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.btnContinue).visibility = if (canContinue) View.VISIBLE else View.GONE
         findViewById<RecyclerView>(R.id.chatList).scrollToPosition((adapter.itemCount - 1).coerceAtLeast(0))
         bindCrashBanner()
     }
@@ -218,6 +232,7 @@ class MainActivity : AppCompatActivity() {
 
 private class ChatAdapter : RecyclerView.Adapter<ChatAdapter.Holder>() {
     private val items = mutableListOf<ChatMessage>()
+    private val expanded = mutableSetOf<Int>()
 
     fun submit(next: List<ChatMessage>) {
         items.clear()
@@ -234,13 +249,16 @@ private class ChatAdapter : RecyclerView.Adapter<ChatAdapter.Holder>() {
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val item = items[position]
-        holder.bubble.text = "${item.role}: ${item.text}"
-        holder.bubble.setBackgroundResource(
-            if (item.role == "user") R.drawable.bg_bubble_user else R.drawable.bg_bubble_assistant,
+        ChatBubbleBinder.bind(
+            holder.itemView,
+            item,
+            expanded = position in expanded,
+            onToggle = {
+                if (position in expanded) expanded.remove(position) else expanded.add(position)
+                notifyItemChanged(position)
+            },
         )
     }
 
-    class Holder(view: View) : RecyclerView.ViewHolder(view) {
-        val bubble: TextView = view.findViewById(R.id.bubble)
-    }
+    class Holder(view: View) : RecyclerView.ViewHolder(view)
 }

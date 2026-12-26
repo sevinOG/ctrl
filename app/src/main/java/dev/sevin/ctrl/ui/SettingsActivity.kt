@@ -45,6 +45,14 @@ class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
+        WindowInsetsHelper.edgeToEdge(
+            this,
+            findViewById(R.id.settingsRoot),
+            top = findViewById(R.id.toolbar),
+            bottom = findViewById(R.id.settingsScroll),
+        )
+        findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar)
+            .setNavigationOnClickListener { finish() }
 
         val spinner = findViewById<Spinner>(R.id.providerSpinner)
         spinner.adapter = ArrayAdapter(
@@ -61,9 +69,9 @@ class SettingsActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
 
-        findViewById<Button>(R.id.btnTest).setOnClickListener { testKey() }
-        findViewById<Button>(R.id.btnRefreshModels).setOnClickListener { refreshModels() }
-        findViewById<Button>(R.id.btnPickGguf).setOnClickListener {
+        findViewById<View>(R.id.btnTest).setOnClickListener { testKey() }
+        findViewById<View>(R.id.btnRefreshModels).setOnClickListener { refreshModels() }
+        findViewById<View>(R.id.btnPickGguf).setOnClickListener {
             pickGguf.launch(arrayOf("*/*"))
         }
         findViewById<SeekBar>(R.id.maxSteps).setOnSeekBarChangeListener(
@@ -91,8 +99,8 @@ class SettingsActivity : AppCompatActivity() {
                 override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
             },
         )
-        findViewById<Button>(R.id.btnCopyDebug).setOnClickListener { copyDebugLog() }
-        findViewById<Button>(R.id.btnRunSetup).setOnClickListener {
+        findViewById<View>(R.id.btnCopyDebug).setOnClickListener { copyDebugLog() }
+        findViewById<View>(R.id.btnRunSetup).setOnClickListener {
             startActivity(
                 android.content.Intent(this, OnboardingActivity::class.java)
                     .putExtra(OnboardingActivity.EXTRA_RERUN, true),
@@ -103,7 +111,7 @@ class SettingsActivity : AppCompatActivity() {
             findViewById<CheckBox>(R.id.autoApprovePayments).isEnabled = checked
             CtrlApp.instance.runtime.notifyChanged()
         }
-        findViewById<Button>(R.id.btnSave).setOnClickListener {
+        findViewById<View>(R.id.btnSave).setOnClickListener {
             save()
             finish()
         }

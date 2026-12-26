@@ -23,12 +23,14 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import dev.sevin.ctrl.CtrlApp
 import dev.sevin.ctrl.R
 import dev.sevin.ctrl.provider.ProviderId
+import dev.sevin.ctrl.ui.ChatBubbleBinder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -361,11 +363,11 @@ class OverlayController(private val context: Context) {
                 else -> false
             }
         }
-        view.findViewById<Button>(R.id.btnCollapse).setOnClickListener { collapse() }
-        view.findViewById<Button>(R.id.btnStop).setOnClickListener {
+        view.findViewById<View>(R.id.btnCollapse).setOnClickListener { collapse() }
+        view.findViewById<View>(R.id.btnStop).setOnClickListener {
             CtrlApp.instance.runtime.agent.stop("stopped: user", "stopped: user")
         }
-        view.findViewById<Button>(R.id.btnContinue).setOnClickListener {
+        view.findViewById<View>(R.id.btnContinue).setOnClickListener {
             CtrlApp.instance.runtime.agent.continueRun()
         }
         val input = view.findViewById<EditText>(R.id.overlayInput)
@@ -384,7 +386,7 @@ class OverlayController(private val context: Context) {
             input.setText("")
             CtrlApp.instance.runtime.agent.submit(text)
         }
-        view.findViewById<Button>(R.id.btnSend).setOnClickListener { send() }
+        view.findViewById<View>(R.id.btnSend).setOnClickListener { send() }
         input.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) {
                 send(); true
@@ -479,10 +481,17 @@ class OverlayController(private val context: Context) {
         val play = view.findViewById<View>(R.id.playBadge)
         play.visibility = if (runtime.agent.canContinue) View.VISIBLE else View.GONE
         if (runtime.agent.canContinue) startPlayFlash(play) else stopPlayFlash(play)
+        view.findViewById<View>(R.id.btnStop).visibility =
+            if (runtime.agent.running) View.VISIBLE else View.GONE
         view.findViewById<View>(R.id.btnContinue).visibility =
             if (runtime.agent.canContinue) View.VISIBLE else View.GONE
-        val chat = runtime.messages.joinToString("\n\n") { "${it.role}: ${it.text}" }
-        view.findViewById<TextView>(R.id.chatText).text = chat
+        val bubbles = view.findViewById<LinearLayout>(R.id.chatBubbles)
+        bubbles.removeAllViews()
+        runtime.messages.forEach { message ->
+            val item = ChatBubbleBinder.inflate(bubbles)
+            ChatBubbleBinder.bind(item, message, expanded = true, compact = true)
+            bubbles.addView(item)
+        }
         view.findViewById<ScrollView>(R.id.chatScroll).post {
             view.findViewById<ScrollView>(R.id.chatScroll).fullScroll(View.FOCUS_DOWN)
         }

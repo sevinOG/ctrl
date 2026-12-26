@@ -1,14 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Ctrl" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+    <style name="Theme.Ctrl" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/ctrl_accent</item>
+        <item name="colorOnPrimary">@color/ctrl_bg</item>
+        <item name="colorSecondary">@color/ctrl_accent</item>
+        <item name="colorPrimaryContainer">@color/ctrl_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/ctrl_on_primary_container</item>
+        <item name="colorSecondaryContainer">@color/ctrl_primary_container</item>
+        <item name="colorOnSecondaryContainer">@color/ctrl_on_primary_container</item>
         <item name="colorPrimaryDark">@color/ctrl_bg</item>
         <item name="colorAccent">@color/ctrl_accent</item>
+        <item name="android:colorControlActivated">@color/ctrl_accent</item>
+        <item name="checkboxStyle">@style/Widget.Ctrl.CheckBox</item>
         <item name="android:windowBackground">@color/ctrl_bg</item>
-        <item name="android:statusBarColor">@color/ctrl_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@color/ctrl_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
         <item name="android:textColorPrimary">@color/ctrl_text</item>
         <item name="android:textColorSecondary">@color/ctrl_muted</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
+
+    <style name="Widget.Ctrl.Toolbar" parent="Widget.Material3.Toolbar">
+        <item name="android:background">@color/ctrl_bg</item>
+        <item name="titleTextColor">@color/ctrl_accent</item>
+        <item name="subtitleTextColor">@color/ctrl_muted</item>
+        <item name="navigationIconTint">@color/ctrl_text</item>
+    </style>
+
+    <style name="Widget.Ctrl.CheckBox" parent="Widget.Material3.CompoundButton.CheckBox">
+        <item name="buttonTint">@color/ctrl_accent</item>
+        <item name="android:textColor">@color/ctrl_text</item>
+    </style>
+
+    <style name="Widget.Ctrl.Chip" parent="Widget.Material3.Chip.Assist">
+        <item name="chipMinHeight">28dp</item>
+        <item name="android:textSize">11sp</item>
+        <item name="chipBackgroundColor">@color/ctrl_surface</item>
+        <item name="android:textColor">@color/ctrl_muted</item>
     </style>
 
     <style name="Theme.AppCompat.Translucent.NoTitleBar" parent="Theme.AppCompat.NoActionBar">
