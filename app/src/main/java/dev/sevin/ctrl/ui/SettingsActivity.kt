@@ -118,8 +118,7 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<EditText>(R.id.threads).setText(settings.threads.toString())
         findViewById<EditText>(R.id.gpuLayers).setText(settings.gpuLayers.toString())
         findViewById<CheckBox>(R.id.screenshotsEnabled).isChecked = settings.screenshotsEnabled
-        findViewById<CheckBox>(R.id.chatHeadEnabled).isChecked =
-            CtrlApp.instance.runtime.overlay.showing || settings.chatHeadVisible
+        findViewById<CheckBox>(R.id.chatHeadEnabled).isChecked = settings.chatHeadVisible
         findViewById<SeekBar>(R.id.chatHeadSize).progress = settings.chatHeadSizeDp - 28
         findViewById<TextView>(R.id.chatHeadSizeLabel).text = "Chat head size: ${settings.chatHeadSizeDp}dp"
         findViewById<EditText>(R.id.maxSteps).setText(settings.maxSteps.toString())

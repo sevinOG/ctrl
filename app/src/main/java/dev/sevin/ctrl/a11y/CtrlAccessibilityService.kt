@@ -3,23 +3,34 @@ package dev.sevin.ctrl.a11y
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
+import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
+import androidx.annotation.RequiresApi
 import android.os.Handler
 import android.os.Looper
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import dev.sevin.ctrl.CtrlApp
+import dev.sevin.ctrl.capture.ScreenshotEncoder
+import dev.sevin.ctrl.capture.ScreenshotResult as CtrlScreenshot
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class CtrlAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private val refresh = Runnable { publishFeed() }
+    private val screenshotExecutor = Executors.newSingleThreadExecutor()
 
     override fun onServiceConnected() {
         instance = this
@@ -32,6 +43,18 @@ class CtrlAccessibilityService : AccessibilityService() {
         publishFeed()
     }
 
+    fun isKeyguardLocked(): Boolean {
+        return try {
+            val km = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+            LockState.isLocked(km.isKeyguardLocked)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun canTakeA11yScreenshot(): Boolean =
+        Build.VERSION.SDK_INT >= 30 && instance === this
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         handler.removeCallbacks(refresh)
         handler.postDelayed(refresh, DEBOUNCE_MS)
@@ -41,6 +64,7 @@ class CtrlAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(refresh)
+        screenshotExecutor.shutdownNow()
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -48,18 +72,113 @@ class CtrlAccessibilityService : AccessibilityService() {
     fun currentFeed(): FeedSnapshot = publishFeed()
 
     fun publishFeed(): FeedSnapshot {
+        val locked = isKeyguardLocked()
         return try {
-            val target = targetWindows()
-            val pkg = target.packageName
+            val listed = listWindows()
+            val choice = WindowSelector.select(listed, launcherPackages())
+            val target = targetWindows(listed, choice)
+            val pkg = target.packageName.ifBlank { WindowSelector.UNKNOWN_PACKAGE }
+            if (choice.appIndex == null || pkg == WindowSelector.UNKNOWN_PACKAGE) {
+                CtrlApp.instance.runtime.log.append("WINDOW_LIST ${choice.windowListLog} reason=${choice.reason}")
+            }
             val raw = snapshotWindows(target)
-            val snapshot = NodeTreeSerializer.serialize(raw, pkg)
+            val snapshot = NodeTreeSerializer.serialize(
+                raw,
+                pkg,
+                locked = locked,
+                windowList = choice.windowListLog,
+            )
             CtrlApp.instance.runtime.feed = snapshot
             snapshot
         } catch (e: Exception) {
-            val fallback = NodeTreeSerializer.serialize(null, "")
+            val listed = try { WindowSelector.formatWindowList(listWindows()) } catch (_: Exception) { "(window list failed)" }
+            CtrlApp.instance.runtime.log.append("WINDOW_LIST $listed")
+            val fallback = NodeTreeSerializer.serialize(
+                null,
+                WindowSelector.UNKNOWN_PACKAGE,
+                locked = locked,
+                windowList = listed,
+            )
             CtrlApp.instance.runtime.feed = fallback
             CtrlApp.instance.runtime.log.append("FEED_ERROR ${e.javaClass.simpleName}: ${e.message}")
             fallback
+        }
+    }
+
+    fun hasUsableAppWindow(): Boolean {
+        return try {
+            WindowSelector.hasUsableAppWindow(listWindows(), launcherPackages())
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun describeWindows(): String {
+        return try {
+            WindowSelector.formatWindowList(listWindows())
+        } catch (e: Exception) {
+            "window list failed: ${e.message}"
+        }
+    }
+
+    @RequiresApi(30)
+    fun captureA11yScreenshot(maxWidth: Int = 720, quality: Int = 55): CtrlScreenshot {
+        if (Build.VERSION.SDK_INT < 30) {
+            return CtrlScreenshot(null, null, false, "a11y screenshot requires API 30")
+        }
+        val latch = CountDownLatch(1)
+        var result = CtrlScreenshot(null, null, false, "a11y screenshot timed out")
+        return try {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                screenshotExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
+                        try {
+                            result = encodeA11yScreenshot(screenshot, maxWidth, quality)
+                        } catch (e: Exception) {
+                            result = CtrlScreenshot(null, null, false, e.message ?: "a11y screenshot encode failed")
+                        } finally {
+                            latch.countDown()
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        result = CtrlScreenshot(null, null, false, "a11y screenshot failed: $errorCode")
+                        latch.countDown()
+                    }
+                },
+            )
+            latch.await(1600, TimeUnit.MILLISECONDS)
+            result
+        } catch (e: Exception) {
+            CtrlScreenshot(null, null, false, e.message ?: "a11y screenshot failed")
+        }
+    }
+
+    @RequiresApi(30)
+    private fun encodeA11yScreenshot(
+        screenshot: AccessibilityService.ScreenshotResult,
+        maxWidth: Int,
+        quality: Int,
+    ): CtrlScreenshot {
+        val hardware = screenshot.hardwareBuffer
+        return try {
+            val wrapped = Bitmap.wrapHardwareBuffer(hardware, screenshot.colorSpace)
+                ?: return CtrlScreenshot(null, null, false, "a11y screenshot had no bitmap")
+            val software = wrapped.copy(Bitmap.Config.ARGB_8888, false)
+                ?: return CtrlScreenshot(null, null, false, "a11y screenshot copy failed")
+            try {
+                ScreenshotEncoder.encode(software, maxWidth, quality)
+            } finally {
+                software.recycle()
+                wrapped.recycle()
+            }
+        } finally {
+            try {
+                hardware.close()
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -116,7 +235,7 @@ class CtrlAccessibilityService : AccessibilityService() {
     fun setText(index: Int?, text: String, allowPaste: Boolean): String {
         return try {
             val windows = targetWindows()
-            val pkg = windows.packageName.ifBlank { "unknown" }
+            val pkg = windows.packageName.ifBlank { WindowSelector.UNKNOWN_PACKAGE }
             if (pkg == TargetResolver.CTRL_PACKAGE || pkg == "unknown") {
                 return "no editable found in $pkg"
             }
@@ -244,37 +363,72 @@ class CtrlAccessibilityService : AccessibilityService() {
             }?.activityInfo?.packageName
     }
 
-    private fun targetWindows(): TargetWindows {
+    private fun targetWindows(
+        listed: List<WindowSummary> = listWindows(),
+        choice: WindowChoice = WindowSelector.select(listed, launcherPackages()),
+    ): TargetWindows {
         val interactive = try {
             windows.orEmpty()
         } catch (_: Exception) {
             emptyList()
         }
-        val appWindow = interactive
-            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-            .filter { windowPackage(it) != TargetResolver.CTRL_PACKAGE }
-            .maxWithOrNull(compareBy<AccessibilityWindowInfo> { it.isFocused }.thenBy { it.layer })
-        val extras = interactive.filter { window ->
-            window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
-                window.type == AccessibilityWindowInfo.TYPE_SYSTEM
-        }.filter { windowPackage(it) != TargetResolver.CTRL_PACKAGE }
-        val appRoot = appWindow?.root
-        val pkg = appRoot?.packageName?.toString()
-            ?: windowPackage(appWindow).ifBlank {
-                rootInActiveWindow?.packageName?.toString().orEmpty()
-            }
+        val appWindow = choice.appIndex?.let { interactive.getOrNull(it) }
+        val extras = choice.extraIndices.mapNotNull { interactive.getOrNull(it) }
+        val appRoot = try { appWindow?.root } catch (_: Exception) { null }
+        val pkgFromRoot = try { appRoot?.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+        val pkg = sequenceOf(pkgFromRoot, choice.packageName, windowPackage(appWindow))
+            .map { it.trim() }
+            .firstOrNull { it.isNotBlank() && it != TargetResolver.CTRL_PACKAGE }
+            ?: WindowSelector.UNKNOWN_PACKAGE
         val fallback = if (appRoot == null) {
-            rootInActiveWindow?.takeIf { it.packageName?.toString() != TargetResolver.CTRL_PACKAGE }
+            rootInActiveWindow?.takeIf {
+                val activePkg = it.packageName?.toString().orEmpty()
+                activePkg.isNotBlank() &&
+                    activePkg != TargetResolver.CTRL_PACKAGE &&
+                    !WindowSelector.isSystemUi(activePkg)
+            }
         } else {
             null
         }
         return TargetWindows(
-            packageName = if (pkg == TargetResolver.CTRL_PACKAGE) "" else pkg,
+            packageName = pkg,
             appRoot = appRoot ?: fallback,
-            extraRoots = extras.mapNotNull { it.root }.filter {
-                it.packageName?.toString() != TargetResolver.CTRL_PACKAGE
+            extraRoots = extras.mapNotNull { window ->
+                try { window.root } catch (_: Exception) { null }
+            }.filter {
+                val extraPkg = it.packageName?.toString().orEmpty()
+                extraPkg != TargetResolver.CTRL_PACKAGE
             },
         )
+    }
+
+    private fun listWindows(): List<WindowSummary> {
+        val interactive = try {
+            windows.orEmpty()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        return interactive.map { window ->
+            WindowSummary(
+                type = window.type,
+                packageName = windowPackage(window),
+                focused = try { window.isFocused } catch (_: Exception) { false },
+                active = try { window.isActive } catch (_: Exception) { false },
+                layer = try { window.layer } catch (_: Exception) { 0 },
+                title = try { window.title?.toString().orEmpty() } catch (_: Exception) { "" },
+            )
+        }
+    }
+
+    private fun launcherPackages(): Set<String> {
+        return try {
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            packageManager.queryIntentActivities(intent, 0)
+                .mapNotNull { it.activityInfo?.packageName }
+                .toSet()
+        } catch (_: Exception) {
+            emptySet()
+        }
     }
 
     private fun windowPackage(window: AccessibilityWindowInfo?): String {

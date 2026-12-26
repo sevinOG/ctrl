@@ -84,6 +84,17 @@ class MainActivity : AppCompatActivity() {
         bindCrashBanner()
     }
 
+    override fun onResume() {
+        super.onResume()
+        CtrlApp.instance.runtime.attachMainActivity(this)
+        render()
+    }
+
+    override fun onPause() {
+        CtrlApp.instance.runtime.detachMainActivity(this)
+        super.onPause()
+    }
+
     override fun onStop() {
         CtrlApp.instance.runtime.removeListener(refresh)
         super.onStop()
@@ -176,14 +187,14 @@ class MainActivity : AppCompatActivity() {
         val runtime = CtrlApp.instance.runtime
         adapter.submit(runtime.messages.toList())
         val a11y = if (CtrlAccessibilityService.instance != null) "accessibility on" else "accessibility off"
-        val overlay = if (runtime.overlay.showing) "overlay on" else "overlay off"
+        val overlay = if (runtime.settings.chatHeadVisible) "overlay on" else "overlay off"
         val provider = runtime.settings.selectedProvider.displayName
         findViewById<TextView>(R.id.statusText).text =
             "${runtime.progress} · $provider · $a11y · $overlay"
         val toggle = findViewById<Switch>(R.id.switchChatHead)
-        if (toggle.isChecked != runtime.overlay.showing) {
+        if (toggle.isChecked != runtime.settings.chatHeadVisible) {
             toggle.setOnCheckedChangeListener(null)
-            toggle.isChecked = runtime.overlay.showing
+            toggle.isChecked = runtime.settings.chatHeadVisible
             toggle.setOnCheckedChangeListener { _, checked -> setChatHeadVisible(checked) }
         }
         findViewById<RecyclerView>(R.id.chatList).scrollToPosition((adapter.itemCount - 1).coerceAtLeast(0))

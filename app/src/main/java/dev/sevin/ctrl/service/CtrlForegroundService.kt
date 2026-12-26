@@ -54,6 +54,7 @@ class CtrlForegroundService : Service() {
             ACTION_SHOW_HEAD -> showChatHead()
             ACTION_HIDE_HEAD -> CtrlApp.instance.runtime.overlay.dismissFromUser()
             ACTION_QUIT -> quitFully()
+            ACTION_PROMPT_CAPTURE -> promptCaptureConsent()
             ACTION_CAPTURE -> {
                 val code = intent.getIntExtra(EXTRA_CODE, 0)
                 val data = if (Build.VERSION.SDK_INT >= 33) {
@@ -197,12 +198,49 @@ class CtrlForegroundService : Service() {
             mgr.createNotificationChannel(
                 NotificationChannel(CHANNEL, getString(R.string.channel_control), NotificationManager.IMPORTANCE_LOW),
             )
+            mgr.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_CAPTURE,
+                    getString(R.string.channel_capture),
+                    NotificationManager.IMPORTANCE_HIGH,
+                ),
+            )
+        }
+    }
+
+    private fun promptCaptureConsent() {
+        val open = PendingIntent.getActivity(
+            this,
+            9,
+            Intent(this, dev.sevin.ctrl.ui.ScreenCaptureActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_CAPTURE)
+            .setSmallIcon(R.drawable.ic_ctrl)
+            .setContentTitle(getString(R.string.notif_capture_title))
+            .setContentText(getString(R.string.notif_capture_text))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .addAction(0, getString(R.string.action_allow_screenshot), open)
+            .build()
+        val mgr = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        mgr.notify(CAPTURE_NOTIF_ID, notification)
+        try {
+            startActivity(
+                Intent(this, dev.sevin.ctrl.ui.ScreenCaptureActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        } catch (_: Exception) {
         }
     }
 
     companion object {
         const val CHANNEL = "ctrl_control"
+        const val CHANNEL_CAPTURE = "ctrl_capture"
         const val NOTIF_ID = 41
+        const val CAPTURE_NOTIF_ID = 42
         const val KEY_REPLY = "ctrl_reply"
         const val ACTION_STOP = "dev.sevin.ctrl.STOP"
         const val ACTION_PAUSE = "dev.sevin.ctrl.PAUSE"
@@ -213,6 +251,7 @@ class CtrlForegroundService : Service() {
         const val ACTION_SHOW_HEAD = "dev.sevin.ctrl.SHOW_HEAD"
         const val ACTION_HIDE_HEAD = "dev.sevin.ctrl.HIDE_HEAD"
         const val ACTION_QUIT = "dev.sevin.ctrl.QUIT"
+        const val ACTION_PROMPT_CAPTURE = "dev.sevin.ctrl.PROMPT_CAPTURE"
         const val EXTRA_CODE = "code"
         const val EXTRA_DATA = "data"
 

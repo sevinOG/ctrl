@@ -18,5 +18,9 @@
     <string name="action_reply">Command</string>
     <string name="action_confirm">Confirm</string>
     <string name="action_deny">Deny</string>
+    <string name="action_allow_screenshot">Allow screenshot</string>
+    <string name="channel_capture">CTRL screenshot consent</string>
+    <string name="notif_capture_title">CTRL needs screenshot permission</string>
+    <string name="notif_capture_text">Tap to allow a one-time screen capture so CTRL can see this screen.</string>
     <string name="restricted_settings_note">On Android 13+, sideloaded apps must open App info and tap Allow restricted settings before Accessibility can be enabled.</string>
 </resources>

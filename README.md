@@ -1,17 +1,19 @@
 # CTRL
 
-CTRL v0.1.3 is a native Android app that lets you chat with a model that operates the phone through Accessibility. It does not use root.
+CTRL v0.1.4 is a native Android app that lets you chat with a model that operates the phone through Accessibility. It does not use root.
 
 Package: `dev.sevin.ctrl`  
 minSdk 28 · targetSdk 35 · Kotlin · Gradle
 
 ## What it does
 
-- Chat in the main activity, plus a compact floating chat head (`SYSTEM_ALERT_WINDOW`) that expands into a small panel. The default bubble is 34dp with a 48dp touch target. Settings has a Chat head size slider from 28dp to 56dp. Drag the bubble to a bottom-center close target, or fling it off a side edge, to hide it. After a drag it otherwise snaps to the nearest side with haptic feedback.
+- Chat in the main activity, plus a compact floating chat head (`SYSTEM_ALERT_WINDOW`) that expands into a small panel. The default bubble is 34dp with a 48dp touch target. Settings has a Chat head size slider from 28dp to 56dp. The bubble is hidden while CTRL's main activity is in the foreground so it does not cover the chat list. Drag the bubble to a bottom-center close target, or fling it off a side edge, to hide it. After a drag it otherwise snaps to the nearest side with haptic feedback.
 - A persistent foreground notification with Show chat head, Quit CTRL, Stop/Pause, and inline reply (`RemoteInput`). Main chat and Settings also have a Show chat head toggle.
 - Control through an `AccessibilityService`: tap, long-press, swipe, scroll, set text, global actions, and open app by name or package.
-- Primary perception is a compact text feed of the top non-CTRL app window, with short indices so the model can say `tap #12`. CTRL overlay nodes are never used as targets. Type verifies the field text, pastes at most once, and reports a detailed result.
-- Screenshot fallback via MediaProjection when the model asks or the feed is sparse. `FLAG_SECURE` black frames are detected and reported to the model.
+- Primary perception is a compact text feed of the top non-CTRL app window, with short indices so the model can say `tap #12`. If a run starts from CTRL's own activity, CTRL moves to the background and waits for a non-CTRL window, falling back to the launcher. The feed never reports a blank package. CTRL overlay nodes are never used as targets. Type verifies the field text, pastes at most once, and reports a detailed result.
+- Screenshot fallback prefers `AccessibilityService.takeScreenshot()` on API 30+, which needs no MediaProjection consent. MediaProjection is last resort; if that consent is needed, CTRL prompts through a notification instead of failing immediately. `FLAG_SECURE` black frames are detected and reported to the model.
+- The phone is treated as locked only when `KeyguardManager.isKeyguardLocked()` is true. Status-bar nodes are not used as lock evidence.
+- Questions about CTRL itself can be answered with `reply` / `done` and no phone action. A `diagnostics` tool returns feed stats, the window list, permission states, and last errors. Saying "try again" resumes the previous request.
 - A bounded agent loop with a Stop button that always works. Step progress is shown in the chat head.
 - Confirm dialogs before send, pay/buy/checkout, delete, uninstall, and permission/settings-looking actions. Password fields are never auto-typed.
 - Local action log.
@@ -119,5 +121,6 @@ Unit tests cover:
 - chat history persistence and interrupted-run state
 - chat-head snap, magnet, and fling-dismiss math
 - target re-resolution and the agent loop guard
+- window selection, lock state, retry phrasing, diagnostics text, screenshot fallback order, and reply/diagnostics tool parsing
 
 On-device native inference cannot be runtime-tested in CI or this VM. The debug build compiles the llama.cpp JNI library for `arm64-v8a`; loading a GGUF and generating tokens still needs a real phone.

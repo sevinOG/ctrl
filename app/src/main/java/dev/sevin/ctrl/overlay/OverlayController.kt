@@ -40,13 +40,26 @@ class OverlayController(private val context: Context) {
     private var closeParams: WindowManager.LayoutParams? = null
     private var snapAnimator: ValueAnimator? = null
     private var agentMode = false
+    private var suppressedByMain = false
     private val refresh: () -> Unit = { handler.post { render() } }
 
     val showing: Boolean get() = root != null
 
+    fun setSuppressedByMainActivity(suppressed: Boolean) {
+        suppressedByMain = suppressed
+        handler.post {
+            if (suppressed) {
+                hide()
+            } else if (CtrlApp.instance.runtime.settings.chatHeadVisible) {
+                show()
+            }
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility", "InflateParams")
     fun show() {
         if (root != null) return
+        if (suppressedByMain) return
         if (!Settings.canDrawOverlays(context)) return
         val view = LayoutInflater.from(context).inflate(R.layout.overlay_chat_head, null)
         val lp = overlayParams(focusable = false).apply {

@@ -47,6 +47,9 @@ class ToolCallParserTest {
         assertTrue(ToolCallParser.parseContent("""{"tool":"screenshot"}""").calls.single() is ToolCall.Screenshot)
         assertTrue(ToolCallParser.parseContent("""{"tool":"ask_user","question":"Continue?"}""").calls.single() is ToolCall.AskUser)
         assertTrue(ToolCallParser.parseContent("""{"tool":"done"}""").calls.single() is ToolCall.Done)
+        val reply = ToolCallParser.parseContent("""{"tool":"reply","text":"Feed is empty because CTRL was foreground."}""").calls.single() as ToolCall.Reply
+        assertEquals("Feed is empty because CTRL was foreground.", reply.text)
+        assertTrue(ToolCallParser.parseContent("""{"tool":"diagnostics"}""").calls.single() is ToolCall.Diagnostics)
     }
 
     @Test

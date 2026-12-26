@@ -92,6 +92,10 @@ object ToolCallParser {
                 "done", "finish", "stop" -> ToolCall.Done(
                     summary = args.optString("summary", args.optString("text", "")),
                 )
+                "reply", "answer", "respond" -> ToolCall.Reply(
+                    text = args.optString("text", args.optString("summary", args.optString("message", ""))),
+                )
+                "diagnostics", "diagnose", "debug" -> ToolCall.Diagnostics
                 else -> null
             }
         } catch (_: Exception) {

@@ -59,6 +59,14 @@ sealed class ToolCall {
     data class Done(val summary: String = "") : ToolCall() {
         override val name: String = "done"
     }
+
+    data class Reply(val text: String) : ToolCall() {
+        override val name: String = "reply"
+    }
+
+    data object Diagnostics : ToolCall() {
+        override val name: String = "diagnostics"
+    }
 }
 
 data class ParsedTurn(

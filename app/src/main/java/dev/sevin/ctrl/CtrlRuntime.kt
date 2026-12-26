@@ -1,7 +1,17 @@
 package dev.sevin.ctrl
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.ContextCompat
+import dev.sevin.ctrl.a11y.CtrlAccessibilityService
 import dev.sevin.ctrl.a11y.FeedSnapshot
+import dev.sevin.ctrl.a11y.WindowSelector
+import dev.sevin.ctrl.service.CtrlForegroundService
+import dev.sevin.ctrl.ui.ScreenCaptureActivity
+import java.lang.ref.WeakReference
 import dev.sevin.ctrl.agent.AgentLoop
 import dev.sevin.ctrl.capture.ScreenCaptureManager
 import dev.sevin.ctrl.inference.EngineManager
@@ -33,7 +43,19 @@ class CtrlRuntime(context: Context) {
     val agent = AgentLoop(this)
 
     @Volatile
-    var feed: FeedSnapshot = FeedSnapshot("", """{"pkg":"","n":0,"nodes":[]}""", emptyList(), 0, false)
+    var feed: FeedSnapshot = FeedSnapshot(
+        WindowSelector.UNKNOWN_PACKAGE,
+        """{"pkg":"unknown","locked":0,"n":0,"nodes":[]}""",
+        emptyList(),
+        0,
+        false,
+    )
+
+    @Volatile
+    var mainActivityForeground: Boolean = false
+
+    @Volatile
+    private var mainActivityRef: WeakReference<Activity>? = null
 
     val messages = CopyOnWriteArrayList<ChatMessage>()
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
@@ -85,6 +107,53 @@ class CtrlRuntime(context: Context) {
         lastRunInterrupted = false
         notifyChanged()
     }
+
+    fun attachMainActivity(activity: Activity) {
+        mainActivityRef = WeakReference(activity)
+        mainActivityForeground = true
+        overlay.setSuppressedByMainActivity(true)
+    }
+
+    fun detachMainActivity(activity: Activity) {
+        if (mainActivityRef?.get() === activity) {
+            mainActivityRef = null
+        }
+        mainActivityForeground = false
+        overlay.setSuppressedByMainActivity(false)
+    }
+
+    fun moveCtrlToBackground() {
+        try {
+            mainActivityRef?.get()?.moveTaskToBack(true)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun promptScreenshotConsent() {
+        try {
+            CtrlForegroundService.start(app, CtrlForegroundService.ACTION_PROMPT_CAPTURE)
+        } catch (_: Exception) {
+        }
+        try {
+            val intent = Intent(app, ScreenCaptureActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            app.startActivity(intent)
+        } catch (_: Exception) {
+        }
+        log.append("SCREENSHOT consent requested")
+    }
+
+    fun notificationsGranted(): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return true
+        return ContextCompat.checkSelfPermission(
+            app,
+            android.Manifest.permission.POST_NOTIFICATIONS,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+
+    fun overlayGranted(): Boolean = Settings.canDrawOverlays(app)
+
+    fun accessibilityOn(): Boolean = CtrlAccessibilityService.instance != null
 
     private fun restorePersistedState() {
         try {

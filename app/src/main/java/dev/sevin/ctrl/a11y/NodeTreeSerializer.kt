@@ -17,10 +17,13 @@ object NodeTreeSerializer {
         maxNodes: Int = DEFAULT_MAX_NODES,
         maxChars: Int = DEFAULT_MAX_CHARS,
         maxDepth: Int = DEFAULT_MAX_DEPTH,
+        locked: Boolean = false,
+        windowList: String = "",
     ): FeedSnapshot {
+        val pkg = packageName.ifBlank { WindowSelector.UNKNOWN_PACKAGE }
         if (root == null) {
-            val empty = """{"pkg":${quote(packageName)},"n":0,"nodes":[]}"""
-            return FeedSnapshot(packageName, empty, emptyList(), 0, false)
+            val empty = """{"pkg":${quote(pkg)},"locked":${LockState.feedFlag(locked)},"n":0,"nodes":[]}"""
+            return FeedSnapshot(pkg, empty, emptyList(), 0, false, locked, windowList)
         }
 
         val kept = mutableListOf<IndexedNode>()
@@ -28,7 +31,8 @@ object NodeTreeSerializer {
         val meaningful = kept.count { isMeaningful(it) }
 
         val sb = StringBuilder()
-        sb.append("{\"pkg\":").append(quote(packageName))
+        sb.append("{\"pkg\":").append(quote(pkg))
+        sb.append(",\"locked\":").append(LockState.feedFlag(locked))
         sb.append(",\"n\":").append(kept.size)
         sb.append(",\"nodes\":[")
         if (kept.size >= maxNodes) truncated = true
@@ -43,7 +47,7 @@ object NodeTreeSerializer {
         }
         sb.append("]}")
         val json = if (sb.length > maxChars) sb.substring(0, maxChars) else sb.toString()
-        return FeedSnapshot(packageName, json, kept, meaningful, truncated)
+        return FeedSnapshot(pkg, json, kept, meaningful, truncated, locked, windowList)
     }
 
     fun isMeaningful(node: RawNode): Boolean {

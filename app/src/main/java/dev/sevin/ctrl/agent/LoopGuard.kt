@@ -39,6 +39,8 @@ class LoopGuard {
             is ToolCall.Screenshot -> "screenshot"
             is ToolCall.AskUser -> "ask:${call.question}"
             is ToolCall.Done -> "done:${call.summary}"
+            is ToolCall.Reply -> "reply:${call.text}"
+            is ToolCall.Diagnostics -> "diagnostics"
         }
 
         fun isOk(result: String): Boolean {
@@ -48,7 +50,9 @@ class LoopGuard {
                 value.startsWith("pasted") ||
                 value == "done" ||
                 value == "asked user" ||
-                value == "screenshot requested"
+                value == "screenshot requested" ||
+                value == "replied" ||
+                value.startsWith("diagnostics")
         }
     }
 }

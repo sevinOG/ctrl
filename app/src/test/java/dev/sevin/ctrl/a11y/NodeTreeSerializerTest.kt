@@ -82,6 +82,16 @@ class NodeTreeSerializerTest {
         val feed = NodeTreeSerializer.serialize(null, "none")
         assertEquals(0, feed.nodes.size)
         assertTrue(feed.json.contains("\"n\":0"))
+        assertTrue(feed.json.contains("\"locked\":0"))
+        assertEquals("none", feed.packageName)
+    }
+
+    @Test
+    fun blankPackageBecomesUnknown() {
+        val feed = NodeTreeSerializer.serialize(null, "")
+        assertEquals("unknown", feed.packageName)
+        assertTrue(feed.json.contains("\"pkg\":\"unknown\""))
+        assertFalse(feed.packageName.isBlank())
     }
 
     @Test

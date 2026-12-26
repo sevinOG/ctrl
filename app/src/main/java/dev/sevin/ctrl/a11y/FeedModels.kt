@@ -53,6 +53,8 @@ data class FeedSnapshot(
     val nodes: List<IndexedNode>,
     val meaningfulCount: Int,
     val truncated: Boolean,
+    val locked: Boolean = false,
+    val windowList: String = "",
 ) {
     fun node(index: Int): IndexedNode? = nodes.firstOrNull { it.index == index }
 
