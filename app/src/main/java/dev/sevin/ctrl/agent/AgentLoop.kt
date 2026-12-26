@@ -3,7 +3,9 @@ package dev.sevin.ctrl.agent
 import android.os.Build
 import dev.sevin.ctrl.CtrlRuntime
 import dev.sevin.ctrl.a11y.CtrlAccessibilityService
+import dev.sevin.ctrl.a11y.FeedSnapshot
 import dev.sevin.ctrl.a11y.LockState
+import dev.sevin.ctrl.a11y.SystemUiFeed
 import dev.sevin.ctrl.capture.ScreenshotPolicy
 import dev.sevin.ctrl.capture.ScreenshotResult
 import dev.sevin.ctrl.capture.ScreenshotStep
@@ -11,7 +13,6 @@ import dev.sevin.ctrl.inference.ChatTurn
 import dev.sevin.ctrl.inference.GenerateEvent
 import dev.sevin.ctrl.inference.GenerateRequest
 import dev.sevin.ctrl.inference.LlamaCppEngine
-import dev.sevin.ctrl.provider.ModelInfo
 import dev.sevin.ctrl.provider.ProviderId
 import dev.sevin.ctrl.provider.ProviderParsers
 import kotlinx.coroutines.CancellationException
@@ -46,26 +47,53 @@ class AgentLoop(private val runtime: CtrlRuntime) {
     private var lastActionResult: String = ""
     private var lastRequest: String = ""
     private var currentRequest: String = ""
+    private val queuedNotes = ArrayDeque<String>()
+    private val runReport = RunReport()
+    private var awaitingContinue = false
+    private var resumeExisting = false
+    private var lastStopReason: String = ""
+    private var countedSteps = 0
 
     val running: Boolean get() = job?.isActive == true
+    val canContinue: Boolean get() = awaitingContinue && !running
 
     fun submit(userText: String) {
         if (userText.isBlank()) return
         runtime.append("user", userText)
-        val resolved = RetryRequest.resolve(userText, lastRequest)
-        if (RetryRequest.isRetry(userText) && lastRequest.isNotBlank()) {
-            runtime.append("system", "Retrying previous request.")
+        if (running) {
+            queuedNotes.addLast(userText)
+            runReport.note("queued user message while running")
+            runtime.append("system", "Queued that message into the current run.")
+            runtime.log.append("QUEUED user message during run")
+            return
+        }
+        val resume = RetryRequest.isRetry(userText) && lastRequest.isNotBlank()
+        if (resume) {
+            runtime.append("system", "Continuing previous request.")
+            currentRequest = lastRequest
+            resumeExisting = true
         } else {
             lastRequest = userText
+            currentRequest = userText
+            resumeExisting = false
         }
-        currentRequest = resolved
+        startLoop(resetContext = !resumeExisting)
+    }
+
+    fun continueRun() {
         if (running) return
-        startLoop()
+        if (lastRequest.isBlank() && currentRequest.isBlank()) return
+        runtime.append("system", "Continuing previous request.")
+        currentRequest = currentRequest.ifBlank { lastRequest }
+        resumeExisting = true
+        awaitingContinue = false
+        startLoop(resetContext = false)
     }
 
     fun stop(message: String = "stopped: user", logLine: String = "stopped: user") {
         stopFlag.set(true)
         pauseFlag.set(false)
+        awaitingContinue = false
         runtime.engines.llama.stop()
         confirmWait?.complete(false)
         job?.cancel()
@@ -73,9 +101,14 @@ class AgentLoop(private val runtime: CtrlRuntime) {
             runtime.runStore.markIdle()
         } catch (_: Exception) {
         }
+        lastStopReason = message
+        runtime.endRunPower("stop")
         runtime.progress = "Stopped"
         runtime.append("system", message)
         runtime.log.append(logLine)
+        if (job?.isActive != true) {
+            publishReport(message, lastActionResult)
+        }
         runtime.notifyChanged()
     }
 
@@ -87,7 +120,10 @@ class AgentLoop(private val runtime: CtrlRuntime) {
 
     fun resume() {
         pauseFlag.set(false)
-        if (!running) startLoop()
+        if (!running) {
+            resumeExisting = lastRequest.isNotBlank()
+            startLoop(resetContext = !resumeExisting)
+        }
         runtime.notifyChanged()
     }
 
@@ -95,57 +131,80 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         confirmWait?.complete(accepted)
     }
 
-    private fun startLoop() {
+    private fun startLoop(resetContext: Boolean) {
         stopFlag.set(false)
         pauseFlag.set(false)
-        loopGuard.reset()
-        recentActions.clear()
-        clipboardFallbacks = 0
-        lastActionResult = ""
+        awaitingContinue = false
+        if (resetContext) {
+            loopGuard.reset()
+            recentActions.clear()
+            clipboardFallbacks = 0
+            lastActionResult = ""
+            queuedNotes.clear()
+            runReport.reset()
+            countedSteps = 0
+        } else {
+            runReport.note("resumed existing context")
+        }
+        runtime.beginRunPower()
         runtime.overlay.setAgentMode(true)
         job = scope.launch { runLoop() }
     }
 
     private suspend fun runLoop() {
         var lastImage: String? = null
+        var stopReason = "done"
         try {
-            runtime.runStore.markRunning(runtime.messages.lastOrNull { it.role == "user" }?.text.orEmpty())
+            runtime.runStore.markRunning(currentRequest.ifBlank {
+                runtime.messages.lastOrNull { it.role == "user" }?.text.orEmpty()
+            })
             val settings = runtime.settings
             val config = settings.currentConfig()
             ProviderParsers.validateConfig(config)?.let {
                 runtime.append("system", it)
+                stopReason = it
                 return
             }
             if (config.provider != ProviderId.LOCAL && config.model.isBlank()) {
                 runtime.append("system", "Pick a model in Settings.")
+                stopReason = "no model"
                 return
             }
 
-            preparePerception()
+            if (!resumeExisting) preparePerception()
+            recoverIfNeeded()
 
             val maxSteps = settings.maxSteps
             var screenshotRequested = false
+            var parseRetries = 0
+            var turns = 0
+            val maxTurns = (maxSteps * 4).coerceAtLeast(maxSteps + 8)
 
-            for (step in 1..maxSteps) {
-                if (stopFlag.get()) break
+            while (countedSteps < maxSteps && turns < maxTurns) {
+                turns++
+                if (stopFlag.get()) {
+                    stopReason = "stopped: user"
+                    break
+                }
                 while (pauseFlag.get() && !stopFlag.get()) delay(150)
-                if (stopFlag.get()) break
+                if (stopFlag.get()) {
+                    stopReason = "stopped: user"
+                    break
+                }
 
-                runtime.progress = "Step $step / $maxSteps"
+                runtime.progress = "Step $countedSteps / $maxSteps"
                 runtime.notifyChanged()
                 runtime.overlay.setAgentMode(true)
 
                 val a11y = CtrlAccessibilityService.instance
                 if (a11y == null) {
                     runtime.append("system", "Enable CTRL accessibility first.")
+                    stopReason = "accessibility off"
                     break
                 }
-                val feed = try {
-                    withContext(Dispatchers.Main) { a11y.currentFeed() }
-                } catch (e: Exception) {
-                    runtime.log.append("FEED_ERROR ${e.message}")
-                    runtime.feed
-                }
+                recoverIfNeeded()
+                val feed = readFeed(a11y)
+                val device = currentDeviceState(a11y, feed)
                 val sparse = feed.isSparse(settings.sparseThreshold)
                 val visionOk = settings.screenshotsEnabled && modelSupportsVision(config.provider)
                 var feedNote = ""
@@ -168,14 +227,29 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                 }
 
                 val turn = try {
-                    complete(config.provider, feed.json, feedNote, lastImage)
+                    complete(config.provider, feed.json, feedNote, lastImage, device)
                 } catch (e: Exception) {
                     runtime.append("system", "stopped: error ${e.message}")
                     runtime.log.append("MODEL_ERROR ${e.message}")
+                    runReport.failure("model: ${e.message}")
+                    stopReason = "stopped: error ${e.message}"
                     break
                 } finally {
                     lastImage = null
                 }
+
+                if (StepAccounting.isFailedParse(turn)) {
+                    parseRetries++
+                    runReport.retry("failed parse")
+                    runtime.log.append("PARSE_RETRY ${turn.assistantText.take(80)}")
+                    if (parseRetries >= 3) {
+                        runtime.append("system", "stopped: error could not parse model output")
+                        stopReason = "stopped: error parse"
+                        break
+                    }
+                    continue
+                }
+                parseRetries = 0
 
                 if (turn.assistantText.isNotBlank() && turn.calls.isEmpty()) {
                     runtime.append("assistant", turn.assistantText)
@@ -183,6 +257,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
 
                 if (turn.calls.isEmpty()) {
                     if (turn.assistantText.isBlank()) runtime.append("assistant", "(no action)")
+                    stopReason = "done"
                     break
                 }
 
@@ -198,6 +273,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                     if (risk.blocked) {
                         runtime.append("system", risk.reason)
                         runtime.log.append("BLOCK ${call.name} ${risk.reason}")
+                        runReport.failure("blocked ${call.name}")
                         continue
                     }
                     if (risk.requiresConfirm) {
@@ -206,15 +282,26 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                             runtime.append("system", "Denied: ${describe(call)}")
                             runtime.log.append("DENY ${describe(call)}")
                             finished = true
+                            stopReason = "denied"
                             break
                         }
                     }
                     val screenBefore = feed.json
+                    val started = System.currentTimeMillis()
                     val result = execute(call)
+                    val elapsed = System.currentTimeMillis() - started
                     lastActionResult = result
                     rememberAction("${describe(call)} -> $result")
-                    runtime.log.append("STEP $step ${describe(call)} -> $result")
-                    runtime.progress = "Step $step / $maxSteps: ${call.name}"
+                    if (StepAccounting.countsAsStep(call)) {
+                        countedSteps++
+                        runReport.countStep()
+                    }
+                    if (elapsed >= 3_000) runReport.slow("${describe(call)} ${elapsed}ms")
+                    if (!LoopGuard.isOk(result) && call !is ToolCall.Wait) {
+                        runReport.failure("${describe(call)} -> $result")
+                    }
+                    runtime.log.append("STEP $countedSteps ${describe(call)} -> $result")
+                    runtime.progress = "Step $countedSteps / $maxSteps: ${call.name}"
                     runtime.notifyChanged()
                     val screenAfter = try {
                         withContext(Dispatchers.Main) { a11y.currentFeed().json }
@@ -223,6 +310,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                     }
                     if (call !is ToolCall.AskUser && call !is ToolCall.Done &&
                         call !is ToolCall.Reply && call !is ToolCall.Diagnostics &&
+                        call !is ToolCall.Wait &&
                         loopGuard.observe(LoopGuard.signature(call), result, screenAfter)
                     ) {
                         runtime.append(
@@ -231,6 +319,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                         )
                         runtime.append("system", "stopped: loop guard")
                         runtime.log.append("stopped: loop guard")
+                        stopReason = "stopped: loop guard"
                         finished = true
                         break
                     }
@@ -239,14 +328,17 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                         is ToolCall.AskUser -> {
                             runtime.append("assistant", call.question)
                             finished = true
+                            stopReason = "asked user"
                         }
                         is ToolCall.Done -> {
                             runtime.append("assistant", call.summary.ifBlank { "Done." })
                             finished = true
+                            stopReason = "done"
                         }
                         is ToolCall.Reply -> {
                             runtime.append("assistant", call.text.ifBlank { turn.assistantText.ifBlank { "OK." } })
                             finished = true
+                            stopReason = "done"
                         }
                         is ToolCall.Diagnostics -> {
                             runtime.append("assistant", result)
@@ -256,31 +348,52 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                     if (finished) break
                 }
                 if (finished) break
-                if (step == maxSteps) {
-                    runtime.append("system", "stopped: max steps")
+                if (countedSteps >= maxSteps) {
+                    awaitingContinue = true
+                    val summary = progressSummary()
+                    runtime.append("assistant", summary)
+                    runtime.append("system", "Reached the step ceiling. Send Continue or tap Continue to resume.")
                     runtime.log.append("stopped: max steps")
+                    stopReason = "stopped: max steps"
+                    break
                 }
             }
+            if (countedSteps >= maxSteps && !awaitingContinue && stopReason == "done") {
+                awaitingContinue = true
+                runtime.append("assistant", progressSummary())
+                runtime.append("system", "Reached the step ceiling. Send Continue or tap Continue to resume.")
+                stopReason = "stopped: max steps"
+            }
         } catch (e: CancellationException) {
+            stopReason = lastStopReason.ifBlank { "stopped: user" }
             throw e
         } catch (e: Exception) {
             runtime.append("system", "stopped: error ${e.message}")
             runtime.log.append("AGENT_ERROR ${e.javaClass.simpleName}: ${e.message}")
+            runReport.failure(e.message ?: "error")
+            stopReason = "stopped: error ${e.message}"
         } finally {
             lastImage = null
+            lastStopReason = stopReason
             runtime.overlay.setAgentMode(false)
-            try {
-                runtime.runStore.markIdle()
-            } catch (_: Exception) {
+            if (!awaitingContinue) {
+                runtime.endRunPower(stopReason)
+                try {
+                    runtime.runStore.markIdle()
+                } catch (_: Exception) {
+                }
+                runtime.progress = "Idle"
+            } else {
+                runtime.progress = "Waiting for Continue"
             }
-            runtime.progress = "Idle"
+            publishReport(stopReason, lastActionResult)
             runtime.notifyChanged()
         }
     }
 
     private fun rememberAction(line: String) {
         recentActions.addLast(line)
-        while (recentActions.size > 3) recentActions.removeFirst()
+        while (recentActions.size > 12) recentActions.removeFirst()
     }
 
     private fun actionContext(): String {
@@ -290,8 +403,12 @@ class AgentLoop(private val runtime: CtrlRuntime) {
                 append("Last action result: ").append(lastActionResult).append('\n')
             }
             if (recentActions.isNotEmpty()) {
-                append("Last 3 actions and results:\n")
+                append("Recent actions and results:\n")
                 recentActions.forEach { append("- ").append(it).append('\n') }
+            }
+            if (queuedNotes.isNotEmpty()) {
+                append("New user messages during this run:\n")
+                queuedNotes.forEach { append("- ").append(it).append('\n') }
             }
         }
     }
@@ -301,6 +418,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         feedJson: String,
         feedNote: String,
         imageB64: String?,
+        device: DeviceState,
     ): ParsedTurn {
         val system = SYSTEM_PROMPT
         val history = runtime.messages.takeLast(16)
@@ -311,7 +429,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
             history.forEach { messages += ChatTurn(it.role, it.text) }
             messages += ChatTurn(
                 "user",
-                "REQUEST:\n$currentRequest\nFEED:\n$feedJson\n$feedNote\nlock=${LockState.describe(runtime.feed.locked)}\n${actionContext()}Reply with one JSON tool call. Use reply or done for questions that need no phone action.",
+                "REQUEST:\n$currentRequest\n${device.render()}\nFEED:\n$feedJson\n$feedNote\n${actionContext()}Reply with one JSON tool call. Use reply or done for questions that need no phone action.",
             )
             val out = StringBuilder()
             runtime.engines.llama.generate(
@@ -334,7 +452,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         messages.put(
             JSONObject().put("role", "user").put(
                 "content",
-                "User request:\n$currentRequest\nCurrent screen feed (use #index to tap):\n$feedJson\n$feedNote\nlock=${LockState.describe(runtime.feed.locked)}\n${actionContext()}",
+                "User request:\n$currentRequest\n${device.render()}\nCurrent screen feed (use #index to tap):\n$feedJson\n$feedNote\n${actionContext()}",
             ),
         )
         val body = runtime.client.chat(
@@ -464,6 +582,85 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         }
     }
 
+    private suspend fun readFeed(a11y: CtrlAccessibilityService): FeedSnapshot {
+        return try {
+            withContext(Dispatchers.Main) { a11y.currentFeed() }
+        } catch (e: Exception) {
+            runtime.log.append("FEED_ERROR ${e.message}")
+            runtime.feed
+        }
+    }
+
+    private fun currentDeviceState(a11y: CtrlAccessibilityService, feed: FeedSnapshot): DeviceState {
+        val locked = try { a11y.isKeyguardLocked() } catch (_: Exception) { LockState.isLocked(feed.locked) }
+        return DeviceState(
+            keyguardLocked = locked,
+            isInteractive = runtime.isInteractive(),
+            foregroundPackage = feed.packageName.ifBlank { "unknown" },
+        )
+    }
+
+    private suspend fun recoverIfNeeded() {
+        val a11y = CtrlAccessibilityService.instance ?: return
+        val locked = try {
+            withContext(Dispatchers.Main) { a11y.isKeyguardLocked() }
+        } catch (_: Exception) {
+            false
+        }
+        val interactive = runtime.isInteractive()
+        if (locked && !interactive) {
+            runtime.wakeAndDismissKeyguard()
+            runReport.recovery("woke screen and requested keyguard dismiss")
+            delay(400)
+        } else if (locked) {
+            runtime.notifyLockedOnce()
+            runReport.recovery("keyguard locked; asked user to unlock")
+        }
+        val feed = readFeed(a11y)
+        val usable = try {
+            withContext(Dispatchers.Main) { a11y.hasUsableAppWindow() }
+        } catch (_: Exception) {
+            false
+        }
+        if (!usable || SystemUiFeed.looksLikeSystemUiOnly(feed)) {
+            runReport.recovery("SystemUI-only feed; sending BACK then HOME")
+            runtime.log.append("RECOVER SystemUI-only feed pkg=${feed.packageName}")
+            try {
+                withContext(Dispatchers.Main) { a11y.global("back") }
+            } catch (_: Exception) {
+            }
+            delay(280)
+            val afterBack = try {
+                withContext(Dispatchers.Main) { a11y.hasUsableAppWindow() }
+            } catch (_: Exception) {
+                false
+            }
+            if (!afterBack) {
+                try {
+                    withContext(Dispatchers.Main) { a11y.global("home") }
+                } catch (_: Exception) {
+                }
+                delay(320)
+            }
+            try {
+                withContext(Dispatchers.Main) { a11y.currentFeed() }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun progressSummary(): String {
+        val recent = recentActions.takeLast(5).joinToString("; ").ifBlank { "no counted actions yet" }
+        val where = runtime.feed.packageName.ifBlank { "unknown" }
+        return "Progress: ${runReport.stepsUsed} steps used. Last actions: $recent. Now on $where. Last result: ${lastActionResult.ifBlank { "none" }}."
+    }
+
+    private fun publishReport(stopReason: String, stuckAt: String) {
+        val report = runReport.render(stopReason, stuckAt)
+        runtime.append("system", report)
+        runtime.log.append("RUN_REPORT $report")
+    }
+
     private suspend fun captureScreenshot(): ScreenshotResult {
         val a11y = CtrlAccessibilityService.instance
         val first = ScreenshotPolicy.firstStep(
@@ -512,7 +709,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         val a11y = CtrlAccessibilityService.instance
         val feed = runtime.feed
         val report = DiagnosticsReport(
-            versionName = "0.1.4",
+            versionName = "0.1.5",
             feedPackage = feed.packageName.ifBlank { "unknown" },
             feedNodes = feed.nodes.size,
             feedMeaningful = feed.meaningfulCount,
@@ -537,7 +734,7 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         const val SYSTEM_PROMPT = """You operate an Android phone through CTRL. You receive a compact accessibility feed. Each node has index i. Prefer tap/type by index.
 Tools: tap {index|x,y,long}, type {text,index}, swipe {x1,y1,x2,y2}, scroll {index,direction}, global {action: back|home|recents|notifications|quick_settings}, open_app {target}, wait {ms}, screenshot, diagnostics, reply {text}, ask_user {question}, done {summary}.
 If the user asks a question about CTRL itself, what is broken, or anything that needs no phone action, call diagnostics and/or reply. Do not tap or open apps for those questions.
-The phone is locked only when the feed field locked is 1. Status bar or SystemUI nodes do not mean the phone is locked.
+Each step includes device_state with keyguardLocked, isInteractive, and foregroundPackage. The phone is locked only when keyguardLocked=true. Do not infer lock from SystemUI, status bar, or notification shade nodes.
 Never type into password fields. Ask before send, pay, delete, uninstall, or permission changes.
 Read the last action result. If type did not land, do not keep retrying the same type call.
 If the feed is sparse, call screenshot. When finished, call done or reply."""

@@ -12,6 +12,9 @@ class RetryRequestTest {
         assertTrue(RetryRequest.isRetry("Try again."))
         assertTrue(RetryRequest.isRetry("retry"))
         assertTrue(RetryRequest.isRetry("please try again"))
+        assertTrue(RetryRequest.isRetry("continue"))
+        assertTrue(RetryRequest.isRetry("Continue."))
+        assertTrue(RetryRequest.isRetry("keep going"))
         assertFalse(RetryRequest.isRetry("open Discord and try the send button"))
         assertFalse(RetryRequest.isRetry("what's broken on your end?"))
     }

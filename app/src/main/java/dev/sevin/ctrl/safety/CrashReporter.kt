@@ -15,6 +15,14 @@ object CrashReporter {
                 writeCrash(app, error, thread.name)
             } catch (_: Exception) {
             }
+            try {
+                if (dev.sevin.ctrl.CtrlApp.instance.runtime.agent.running) {
+                    dev.sevin.ctrl.CtrlApp.instance.runtime.endRunPower("crash")
+                } else {
+                    dev.sevin.ctrl.CtrlApp.instance.runtime.wakeLock.release("crash")
+                }
+            } catch (_: Exception) {
+            }
             previous?.uncaughtException(thread, error)
         }
     }

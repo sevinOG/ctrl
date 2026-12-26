@@ -1,15 +1,22 @@
 package dev.sevin.ctrl
 
 import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dev.sevin.ctrl.a11y.CtrlAccessibilityService
 import dev.sevin.ctrl.a11y.FeedSnapshot
 import dev.sevin.ctrl.a11y.WindowSelector
 import dev.sevin.ctrl.service.CtrlForegroundService
+import dev.sevin.ctrl.power.RunWakeLock
+import dev.sevin.ctrl.ui.DismissKeyguardActivity
 import dev.sevin.ctrl.ui.ScreenCaptureActivity
 import java.lang.ref.WeakReference
 import dev.sevin.ctrl.agent.AgentLoop
@@ -40,7 +47,9 @@ class CtrlRuntime(context: Context) {
     val client = ProviderClient()
     val shizuku: ShizukuShellBackend = NoOpShizukuShellBackend()
     val overlay = OverlayController(app)
+    val wakeLock = RunWakeLock(app)
     val agent = AgentLoop(this)
+    private var keyguardNoticeSent = false
 
     @Volatile
     var feed: FeedSnapshot = FeedSnapshot(
@@ -154,6 +163,74 @@ class CtrlRuntime(context: Context) {
     fun overlayGranted(): Boolean = Settings.canDrawOverlays(app)
 
     fun accessibilityOn(): Boolean = CtrlAccessibilityService.instance != null
+
+    fun isInteractive(): Boolean {
+        return try {
+            val pm = app.getSystemService(Context.POWER_SERVICE) as PowerManager
+            pm.isInteractive
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    fun beginRunPower() {
+        keyguardNoticeSent = false
+        wakeLock.onTimeout = {
+            log.append("WAKE_LOCK timeout")
+            if (agent.running) agent.stop("stopped: wake lock timeout", "stopped: wake lock timeout")
+            else endRunPower("timeout")
+        }
+        wakeLock.acquire(settings.keepScreenOnWhileWorking)
+        overlay.setKeepScreenOn(settings.keepScreenOnWhileWorking)
+    }
+
+    fun endRunPower(reason: String) {
+        overlay.setKeepScreenOn(false)
+        wakeLock.release(reason)
+    }
+
+    fun wakeAndDismissKeyguard() {
+        wakeLock.acquire(keepScreenOn = true)
+        overlay.setKeepScreenOn(true)
+        try {
+            val intent = Intent(app, DismissKeyguardActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            app.startActivity(intent)
+        } catch (_: Exception) {
+        }
+        notifyLockedOnce()
+    }
+
+    fun notifyLockedOnce() {
+        if (keyguardNoticeSent) return
+        keyguardNoticeSent = true
+        append("system", "The phone is locked. Unlock it so CTRL can continue.")
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                val mgr = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                mgr.createNotificationChannel(
+                    NotificationChannel("ctrl_lock", "CTRL lock screen", NotificationManager.IMPORTANCE_HIGH),
+                )
+            }
+            val open = PendingIntent.getActivity(
+                app,
+                11,
+                Intent(app, DismissKeyguardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val notification = NotificationCompat.Builder(app, "ctrl_lock")
+                .setSmallIcon(dev.sevin.ctrl.R.drawable.ic_ctrl)
+                .setContentTitle("CTRL needs the phone unlocked")
+                .setContentText("Unlock the phone so CTRL can keep working.")
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+            val mgr = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            mgr.notify(43, notification)
+        } catch (_: Exception) {
+        }
+        log.append("KEYGUARD locked; asked user to unlock")
+    }
 
     private fun restorePersistedState() {
         try {

@@ -10,6 +10,10 @@ object RetryRequest {
         "do that again",
         "please retry",
         "please try again",
+        "continue",
+        "please continue",
+        "keep going",
+        "go on",
     )
 
     fun isRetry(text: String): Boolean {

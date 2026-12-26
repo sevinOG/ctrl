@@ -58,6 +58,15 @@
             android:parentActivityName=".ui.MainActivity" />
 
         <activity
+            android:name=".ui.DismissKeyguardActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.AppCompat.Translucent.NoTitleBar" />
+
+        <activity
             android:name=".ui.ScreenCaptureActivity"
             android:exported="false"
             android:excludeFromRecents="true"

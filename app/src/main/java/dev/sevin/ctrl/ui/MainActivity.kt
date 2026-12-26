@@ -50,6 +50,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnStop).setOnClickListener {
             CtrlApp.instance.runtime.agent.stop("stopped: user", "stopped: user")
         }
+        findViewById<Button>(R.id.btnContinue).setOnClickListener {
+            CtrlApp.instance.runtime.agent.continueRun()
+        }
         findViewById<Button>(R.id.btnClearChat).setOnClickListener {
             CtrlApp.instance.runtime.clearChat()
         }
@@ -197,6 +200,8 @@ class MainActivity : AppCompatActivity() {
             toggle.isChecked = runtime.settings.chatHeadVisible
             toggle.setOnCheckedChangeListener { _, checked -> setChatHeadVisible(checked) }
         }
+        findViewById<Button>(R.id.btnContinue).visibility =
+            if (runtime.agent.canContinue) View.VISIBLE else View.GONE
         findViewById<RecyclerView>(R.id.chatList).scrollToPosition((adapter.itemCount - 1).coerceAtLeast(0))
         bindCrashBanner()
     }

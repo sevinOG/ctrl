@@ -41,6 +41,7 @@ class OverlayController(private val context: Context) {
     private var snapAnimator: ValueAnimator? = null
     private var agentMode = false
     private var suppressedByMain = false
+    private var keepScreenOn = false
     private val refresh: () -> Unit = { handler.post { render() } }
 
     val showing: Boolean get() = root != null
@@ -88,6 +89,16 @@ class OverlayController(private val context: Context) {
         bubble.textSize = (CtrlApp.instance.runtime.settings.chatHeadSizeDp * 0.38f).coerceIn(11f, 20f)
         hit.requestLayout()
         params?.let { runCatching { wm.updateViewLayout(view, it) } }
+    }
+
+    fun setKeepScreenOn(enabled: Boolean) {
+        keepScreenOn = enabled
+        handler.post {
+            val view = root ?: return@post
+            val lp = params ?: return@post
+            lp.flags = overlayFlags(lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE == 0)
+            runCatching { wm.updateViewLayout(view, lp) }
+        }
     }
 
     fun setAgentMode(enabled: Boolean) {
@@ -394,7 +405,8 @@ class OverlayController(private val context: Context) {
     }
 
     private fun overlayFlags(focusable: Boolean): Int {
-        val base = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        var base = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        if (keepScreenOn) base = base or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         return if (focusable && !agentMode) {
             base
         } else {

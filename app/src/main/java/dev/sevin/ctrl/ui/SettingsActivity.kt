@@ -66,6 +66,17 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnPickGguf).setOnClickListener {
             pickGguf.launch(arrayOf("*/*"))
         }
+        findViewById<SeekBar>(R.id.maxSteps).setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val steps = 10 + progress
+                    findViewById<TextView>(R.id.maxStepsLabel).text = "Max agent steps: $steps"
+                    if (fromUser) settings.maxSteps = steps
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            },
+        )
         findViewById<SeekBar>(R.id.chatHeadSize).setOnSeekBarChangeListener(
             object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -118,10 +129,12 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<EditText>(R.id.threads).setText(settings.threads.toString())
         findViewById<EditText>(R.id.gpuLayers).setText(settings.gpuLayers.toString())
         findViewById<CheckBox>(R.id.screenshotsEnabled).isChecked = settings.screenshotsEnabled
+        findViewById<CheckBox>(R.id.keepScreenOn).isChecked = settings.keepScreenOnWhileWorking
         findViewById<CheckBox>(R.id.chatHeadEnabled).isChecked = settings.chatHeadVisible
         findViewById<SeekBar>(R.id.chatHeadSize).progress = settings.chatHeadSizeDp - 28
         findViewById<TextView>(R.id.chatHeadSizeLabel).text = "Chat head size: ${settings.chatHeadSizeDp}dp"
-        findViewById<EditText>(R.id.maxSteps).setText(settings.maxSteps.toString())
+        findViewById<SeekBar>(R.id.maxSteps).progress = settings.maxSteps - 10
+        findViewById<TextView>(R.id.maxStepsLabel).text = "Max agent steps: ${settings.maxSteps}"
         findViewById<EditText>(R.id.sparseThreshold).setText(settings.sparseThreshold.toString())
     }
 
@@ -142,9 +155,10 @@ class SettingsActivity : AppCompatActivity() {
         settings.threads = findViewById<EditText>(R.id.threads).text.toString().toIntOrNull() ?: 4
         settings.gpuLayers = findViewById<EditText>(R.id.gpuLayers).text.toString().toIntOrNull() ?: 0
         settings.screenshotsEnabled = findViewById<CheckBox>(R.id.screenshotsEnabled).isChecked
+        settings.keepScreenOnWhileWorking = findViewById<CheckBox>(R.id.keepScreenOn).isChecked
         settings.chatHeadSizeDp = 28 + findViewById<SeekBar>(R.id.chatHeadSize).progress
         CtrlApp.instance.runtime.overlay.applyBubbleSize()
-        settings.maxSteps = findViewById<EditText>(R.id.maxSteps).text.toString().toIntOrNull() ?: 12
+        settings.maxSteps = 10 + findViewById<SeekBar>(R.id.maxSteps).progress
         settings.sparseThreshold = findViewById<EditText>(R.id.sparseThreshold).text.toString().toIntOrNull() ?: 6
         applyChatHead(findViewById<CheckBox>(R.id.chatHeadEnabled).isChecked)
     }

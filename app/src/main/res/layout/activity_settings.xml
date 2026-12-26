@@ -168,6 +168,13 @@
             android:textColor="@color/ctrl_text" />
 
         <CheckBox
+            android:id="@+id/keepScreenOn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Keep screen on while working"
+            android:textColor="@color/ctrl_text" />
+
+        <CheckBox
             android:id="@+id/chatHeadEnabled"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -189,14 +196,20 @@
             android:max="28"
             android:progress="6" />
 
-        <EditText
+        <TextView
+            android:id="@+id/maxStepsLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="8dp"
+            android:text="Max agent steps: 40"
+            android:textColor="@color/ctrl_text" />
+
+        <SeekBar
             android:id="@+id/maxSteps"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Max agent steps"
-            android:inputType="number"
-            android:text="12"
-            android:textColor="@color/ctrl_text" />
+            android:max="90"
+            android:progress="30" />
 
         <EditText
             android:id="@+id/sparseThreshold"

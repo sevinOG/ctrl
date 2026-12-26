@@ -27,6 +27,10 @@ class SecureSettings(context: Context) {
         get() = prefs.getBoolean("screenshots", true)
         set(value) { prefs.edit().putBoolean("screenshots", value).apply() }
 
+    var keepScreenOnWhileWorking: Boolean
+        get() = prefs.getBoolean("keep_screen_on", true)
+        set(value) { prefs.edit().putBoolean("keep_screen_on", value).apply() }
+
     var chatHeadVisible: Boolean
         get() = prefs.getBoolean("chat_head", true)
         set(value) { commit(prefs.edit().putBoolean("chat_head", value), "chat_head") }
@@ -36,8 +40,18 @@ class SecureSettings(context: Context) {
         set(value) { prefs.edit().putInt("chat_head_size", value.coerceIn(28, 56)).apply() }
 
     var maxSteps: Int
-        get() = prefs.getInt("max_steps", 12).coerceIn(1, 40)
-        set(value) { prefs.edit().putInt("max_steps", value.coerceIn(1, 40)).apply() }
+        get() {
+            migrateMaxSteps()
+            return prefs.getInt("max_steps", 40).coerceIn(10, 100)
+        }
+        set(value) { prefs.edit().putInt("max_steps", value.coerceIn(10, 100)).apply() }
+
+    private fun migrateMaxSteps() {
+        if (prefs.getBoolean("max_steps_v015", false)) return
+        val current = prefs.getInt("max_steps", 40)
+        val next = if (current <= 12) 40 else current.coerceIn(10, 100)
+        prefs.edit().putInt("max_steps", next).putBoolean("max_steps_v015", true).apply()
+    }
 
     var sparseThreshold: Int
         get() = prefs.getInt("sparse_threshold", 6).coerceIn(1, 40)

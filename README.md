@@ -1,6 +1,6 @@
 # CTRL
 
-CTRL v0.1.4 is a native Android app that lets you chat with a model that operates the phone through Accessibility. It does not use root.
+CTRL v0.1.5 is a native Android app that lets you chat with a model that operates the phone through Accessibility. It does not use root.
 
 Package: `dev.sevin.ctrl`  
 minSdk 28 · targetSdk 35 · Kotlin · Gradle
@@ -12,9 +12,10 @@ minSdk 28 · targetSdk 35 · Kotlin · Gradle
 - Control through an `AccessibilityService`: tap, long-press, swipe, scroll, set text, global actions, and open app by name or package.
 - Primary perception is a compact text feed of the top non-CTRL app window, with short indices so the model can say `tap #12`. If a run starts from CTRL's own activity, CTRL moves to the background and waits for a non-CTRL window, falling back to the launcher. The feed never reports a blank package. CTRL overlay nodes are never used as targets. Type verifies the field text, pastes at most once, and reports a detailed result.
 - Screenshot fallback prefers `AccessibilityService.takeScreenshot()` on API 30+, which needs no MediaProjection consent. MediaProjection is last resort; if that consent is needed, CTRL prompts through a notification instead of failing immediately. `FLAG_SECURE` black frames are detected and reported to the model.
-- The phone is treated as locked only when `KeyguardManager.isKeyguardLocked()` is true. Status-bar nodes are not used as lock evidence.
-- Questions about CTRL itself can be answered with `reply` / `done` and no phone action. A `diagnostics` tool returns feed stats, the window list, permission states, and last errors. Saying "try again" resumes the previous request.
-- A bounded agent loop with a Stop button that always works. Step progress is shown in the chat head.
+- During a run, CTRL can keep the screen on and the device awake. Settings has **Keep screen on while working**, default on. Wake locks are released on done, stop, error, crash, or a 20-minute timeout.
+- Each step includes an explicit `device_state` block: `keyguardLocked` from `KeyguardManager.isKeyguardLocked()`, `isInteractive`, and the foreground package. The phone is locked only when `keyguardLocked=true`. A SystemUI-only feed triggers BACK/HOME recovery instead of a locked-phone claim. If the keyguard is really locked and the screen is off, CTRL wakes the screen, requests keyguard dismiss, and asks the user once to unlock.
+- Questions about CTRL itself can be answered with `reply` / `done` and no phone action. A `diagnostics` tool returns feed stats, the window list, permission states, and last errors. Saying "try again" or "continue" resumes the previous request with existing context.
+- A bounded agent loop with a Stop button that always works. Default ceiling is 40 steps, with a Settings slider from 10 to 100. Waits, feed refreshes, and failed parses do not count as steps. Hitting the ceiling posts a progress summary and offers Continue. A new message during a run is queued into the current context instead of stopping. Each run ends with a report of steps, retries, failures, slow actions, and recoveries.
 - Confirm dialogs before send, pay/buy/checkout, delete, uninstall, and permission/settings-looking actions. Password fields are never auto-typed.
 - Local action log.
 - Chat history is stored as text-only JSON lines in `filesDir`, flushed to disk on every message, and restored on launch. A Clear chat button wipes it. Screenshots and base64 payloads are never kept in history or logs.
@@ -122,5 +123,6 @@ Unit tests cover:
 - chat-head snap, magnet, and fling-dismiss math
 - target re-resolution and the agent loop guard
 - window selection, lock state, retry phrasing, diagnostics text, screenshot fallback order, and reply/diagnostics tool parsing
+- device_state lock reporting, SystemUI-only feed detection, step accounting, continue/retry phrasing, and run reports
 
 On-device native inference cannot be runtime-tested in CI or this VM. The debug build compiles the llama.cpp JNI library for `arm64-v8a`; loading a GGUF and generating tokens still needs a real phone.

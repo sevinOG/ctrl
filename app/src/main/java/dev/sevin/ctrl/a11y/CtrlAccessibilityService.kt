@@ -52,6 +52,8 @@ class CtrlAccessibilityService : AccessibilityService() {
         }
     }
 
+    fun isInteractive(): Boolean = CtrlApp.instance.runtime.isInteractive()
+
     fun canTakeA11yScreenshot(): Boolean =
         Build.VERSION.SDK_INT >= 30 && instance === this
 

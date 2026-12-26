@@ -35,6 +35,7 @@ class CtrlForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> CtrlApp.instance.runtime.agent.stop("stopped: user", "stopped: user")
+            ACTION_CONTINUE -> CtrlApp.instance.runtime.agent.continueRun()
             ACTION_PAUSE -> {
                 if (CtrlApp.instance.runtime.progress == "Paused") {
                     CtrlApp.instance.runtime.agent.resume()
@@ -134,6 +135,10 @@ class CtrlForegroundService : Service() {
             this, 2, Intent(this, CtrlForegroundService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val continueRun = PendingIntent.getService(
+            this, 10, Intent(this, CtrlForegroundService::class.java).setAction(ACTION_CONTINUE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val pause = PendingIntent.getService(
             this, 3, Intent(this, CtrlForegroundService::class.java).setAction(ACTION_PAUSE),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -176,6 +181,9 @@ class CtrlForegroundService : Service() {
                 pause,
             )
             .addAction(replyAction)
+        if (runtime.agent.canContinue) {
+            builder.addAction(0, getString(R.string.action_continue), continueRun)
+        }
 
         if (runtime.progress == "Waiting for confirm") {
             val confirm = PendingIntent.getService(
@@ -243,6 +251,7 @@ class CtrlForegroundService : Service() {
         const val CAPTURE_NOTIF_ID = 42
         const val KEY_REPLY = "ctrl_reply"
         const val ACTION_STOP = "dev.sevin.ctrl.STOP"
+        const val ACTION_CONTINUE = "dev.sevin.ctrl.CONTINUE"
         const val ACTION_PAUSE = "dev.sevin.ctrl.PAUSE"
         const val ACTION_REPLY = "dev.sevin.ctrl.REPLY"
         const val ACTION_CONFIRM = "dev.sevin.ctrl.CONFIRM"

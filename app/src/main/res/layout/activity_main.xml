@@ -107,6 +107,14 @@
             android:text="Stop" />
 
         <Button
+            android:id="@+id/btnContinue"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Continue"
+            android:visibility="gone" />
+
+        <Button
             android:id="@+id/btnClearChat"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
