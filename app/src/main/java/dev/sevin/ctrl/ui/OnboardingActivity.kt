@@ -23,7 +23,10 @@ class OnboardingActivity : AppCompatActivity() {
 
     private val capture = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
-    ) { refresh() }
+    ) {
+        // RESULT_CANCELED is a normal skip: capture stays optional and Continue still works.
+        refresh()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,13 +58,19 @@ class OnboardingActivity : AppCompatActivity() {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         findViewById<Button>(R.id.btnCapture).setOnClickListener {
+            if (ScreenCaptureActivity.launching || CtrlApp.instance.runtime.capture.ready) {
+                return@setOnClickListener
+            }
             ContextCompat.startForegroundService(this, Intent(this, CtrlForegroundService::class.java))
             capture.launch(Intent(this, ScreenCaptureActivity::class.java))
         }
-        findViewById<Button>(R.id.btnContinue).setOnClickListener {
-            CtrlApp.instance.runtime.settings.onboardingDone = true
-            startActivity(Intent(this, MainActivity::class.java))
-            finish()
+        findViewById<Button>(R.id.btnContinue).apply {
+            isEnabled = true
+            setOnClickListener {
+                CtrlApp.instance.runtime.settings.onboardingDone = true
+                startActivity(Intent(this@OnboardingActivity, MainActivity::class.java))
+                finish()
+            }
         }
     }
 

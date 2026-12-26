@@ -1,6 +1,6 @@
 # CTRL
 
-CTRL v0.1 is a native Android app that lets you chat with a model that operates the phone through Accessibility. It does not use root.
+CTRL v0.1.1 is a native Android app that lets you chat with a model that operates the phone through Accessibility. It does not use root.
 
 Package: `dev.sevin.ctrl`  
 minSdk 28 · targetSdk 35 · Kotlin · Gradle
@@ -77,7 +77,7 @@ Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
    - Display over other apps
    - Notifications
    - Accessibility. On Android 13+, sideloaded apps often need **App info → Allow restricted settings** before Accessibility can be turned on.
-   - Screen capture consent (needed for screenshot fallback)
+   - Screen capture consent (optional; needed only for screenshot fallback). Continue does not depend on it. If you deny the consent dialog, onboarding still continues. Android 14+ consent tokens are single-use, so CTRL never reuses the result Intent.
 
 5. Open Settings, pick a provider, paste a key or Waerhouse URL, tap **Test**, then refresh or type a model id.
 

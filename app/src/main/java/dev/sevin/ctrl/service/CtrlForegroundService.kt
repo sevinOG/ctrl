@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
@@ -56,10 +57,12 @@ class CtrlForegroundService : Service() {
                     @Suppress("DEPRECATION")
                     intent.getParcelableExtra(EXTRA_DATA)
                 }
-                if (data != null) {
+                if (data != null && !CtrlApp.instance.runtime.capture.ready) {
                     promoteMediaProjection()
                     CtrlApp.instance.runtime.capture.start(code, data)
                 }
+                intent.replaceExtras(Bundle())
+                intent.action = null
             }
         }
         updateNotification()

@@ -31,9 +31,14 @@ class ScreenCaptureManager(private val context: Context) {
     val ready: Boolean get() = projection != null
 
     fun start(resultCode: Int, data: Intent) {
-        stop()
+        // Consume this consent token once. Android 14+ rejects a reused result Intent.
+        if (projection != null) return
         val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        projection = mgr.getMediaProjection(resultCode, data)
+        projection = try {
+            mgr.getMediaProjection(resultCode, data)
+        } catch (_: Exception) {
+            null
+        }
         projection?.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
                 stop()

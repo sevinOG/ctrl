@@ -90,7 +90,7 @@
             android:id="@+id/btnCapture"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="4. Grant screen capture" />
+            android:text="4. Grant screen capture (optional)" />
 
         <Button
             android:id="@+id/btnContinue"

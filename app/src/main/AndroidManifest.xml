@@ -57,7 +57,9 @@
             android:name=".ui.ScreenCaptureActivity"
             android:exported="false"
             android:excludeFromRecents="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:theme="@style/Theme.AppCompat.Translucent.NoTitleBar" />
 
         <service
             android:name=".a11y.CtrlAccessibilityService"
