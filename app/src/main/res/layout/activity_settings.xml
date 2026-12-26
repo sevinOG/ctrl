@@ -1,0 +1,349 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/settingsRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/ctrl_bg"
+    android:orientation="vertical">
+
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/toolbar"
+        style="@style/Widget.Ctrl.Toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="56dp"
+        app:navigationIcon="@drawable/ic_back"
+        app:title="Settings"
+        app:titleTextColor="@color/ctrl_accent" />
+
+    <ScrollView
+        android:id="@+id/settingsScroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingBottom="8dp"
+                android:text="Provider"
+                android:textColor="@color/ctrl_accent"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_section"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <Spinner
+                    android:id="@+id/providerSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <LinearLayout
+                    android:id="@+id/cloudBlock"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <EditText
+                        android:id="@+id/apiKey"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:hint="API key"
+                        android:inputType="textPassword"
+                        android:textColor="@color/ctrl_text"
+                        android:textColorHint="@color/ctrl_muted" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnTest"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Test key" />
+
+                    <TextView
+                        android:id="@+id/testResult"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/ctrl_muted" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnRefreshModels"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Refresh models" />
+
+                    <Spinner
+                        android:id="@+id/modelSpinner"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                    <EditText
+                        android:id="@+id/manualModel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:hint="Or type a model id"
+                        android:inputType="text"
+                        android:textColor="@color/ctrl_text"
+                        android:textColorHint="@color/ctrl_muted" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/waerBlock"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <EditText
+                        android:id="@+id/baseUrl"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:hint="http://100.x.x.x:8080/v1 or http://pc.tailnet.ts.net:8080/v1"
+                        android:inputType="textUri"
+                        android:textColor="@color/ctrl_text"
+                        android:textColorHint="@color/ctrl_muted" />
+
+                    <EditText
+                        android:id="@+id/waerKey"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:hint="Optional API key"
+                        android:inputType="textPassword"
+                        android:textColor="@color/ctrl_text"
+                        android:textColorHint="@color/ctrl_muted" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/localBlock"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/ggufPath"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="No GGUF selected"
+                        android:textColor="@color/ctrl_muted" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPickGguf"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Pick GGUF from storage" />
+
+                    <EditText
+                        android:id="@+id/ctxSize"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:hint="Context size"
+                        android:inputType="number"
+                        android:text="2048"
+                        android:textColor="@color/ctrl_text" />
+
+                    <EditText
+                        android:id="@+id/threads"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:hint="Threads"
+                        android:inputType="number"
+                        android:text="4"
+                        android:textColor="@color/ctrl_text" />
+
+                    <EditText
+                        android:id="@+id/gpuLayers"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:hint="GPU layers (0 = CPU)"
+                        android:inputType="number"
+                        android:text="0"
+                        android:textColor="@color/ctrl_text" />
+
+                    <TextView
+                        android:id="@+id/engineStats"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/ctrl_muted" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="16dp"
+                android:paddingBottom="8dp"
+                android:text="Agent"
+                android:textColor="@color/ctrl_accent"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_section"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <com.google.android.material.checkbox.MaterialCheckBox
+                    android:id="@+id/screenshotsEnabled"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Allow screenshot fallback"
+                    android:textColor="@color/ctrl_text" />
+
+                <com.google.android.material.checkbox.MaterialCheckBox
+                    android:id="@+id/autoApproveActions"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Auto-approve actions"
+                    android:textColor="@color/ctrl_text" />
+
+                <com.google.android.material.checkbox.MaterialCheckBox
+                    android:id="@+id/autoApprovePayments"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Also auto-approve payments/purchases"
+                    android:textColor="@color/ctrl_text" />
+
+                <com.google.android.material.checkbox.MaterialCheckBox
+                    android:id="@+id/keepScreenOn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Keep screen on while working"
+                    android:textColor="@color/ctrl_text" />
+
+                <TextView
+                    android:id="@+id/maxStepsLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="8dp"
+                    android:text="Max agent steps: 40"
+                    android:textColor="@color/ctrl_text" />
+
+                <SeekBar
+                    android:id="@+id/maxSteps"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="90"
+                    android:progress="30" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="8dp"
+                    android:text="Sparse feed threshold (nodes)"
+                    android:textColor="@color/ctrl_text" />
+
+                <EditText
+                    android:id="@+id/sparseThreshold"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="Sparse feed threshold (nodes)"
+                    android:inputType="number"
+                    android:text="6"
+                    android:textColor="@color/ctrl_text" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="16dp"
+                android:paddingBottom="8dp"
+                android:text="Chat head"
+                android:textColor="@color/ctrl_accent"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_section"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <com.google.android.material.checkbox.MaterialCheckBox
+                    android:id="@+id/chatHeadEnabled"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Show chat head"
+                    android:textColor="@color/ctrl_text" />
+
+                <TextView
+                    android:id="@+id/chatHeadSizeLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="8dp"
+                    android:text="Chat head size: 34dp"
+                    android:textColor="@color/ctrl_text" />
+
+                <SeekBar
+                    android:id="@+id/chatHeadSize"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="28"
+                    android:progress="6" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="16dp"
+                android:paddingBottom="8dp"
+                android:text="Maintenance"
+                android:textColor="@color/ctrl_accent"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_section"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingBottom="8dp"
+                    android:text="Future engines (stubs): MediaPipe / LiteRT-LM, MLC, Qualcomm QNN. Shizuku shell backend is an interface only."
+                    android:textColor="@color/ctrl_muted"
+                    android:textSize="13sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRunSetup"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Run setup again" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCopyDebug"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Copy debug log" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSave"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Save" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>
