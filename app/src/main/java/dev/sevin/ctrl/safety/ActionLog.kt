@@ -12,11 +12,20 @@ class ActionLog(context: Context) {
 
     @Synchronized
     fun append(line: String) {
-        file.appendText("${fmt.format(Date())}  $line\n")
+        val safe = ChatHistoryStore.sanitize(line)
+        file.appendText("${fmt.format(Date())}  $safe\n")
     }
 
     @Synchronized
     fun read(): String = if (file.exists()) file.readText() else "(empty)"
+
+    @Synchronized
+    fun lastLines(count: Int): String {
+        if (!file.exists()) return "(empty)"
+        val lines = file.readLines()
+        if (lines.isEmpty()) return "(empty)"
+        return lines.takeLast(count.coerceAtLeast(1)).joinToString("\n")
+    }
 
     @Synchronized
     fun clear() {

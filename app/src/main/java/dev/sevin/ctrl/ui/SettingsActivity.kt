@@ -1,5 +1,7 @@
 package dev.sevin.ctrl.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -11,6 +13,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -19,6 +22,7 @@ import dev.sevin.ctrl.R
 import dev.sevin.ctrl.provider.ModelInfo
 import dev.sevin.ctrl.provider.ProviderId
 import dev.sevin.ctrl.provider.ProviderParsers
+import dev.sevin.ctrl.safety.CrashReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,6 +65,7 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnPickGguf).setOnClickListener {
             pickGguf.launch(arrayOf("*/*"))
         }
+        findViewById<Button>(R.id.btnCopyDebug).setOnClickListener { copyDebugLog() }
         findViewById<Button>(R.id.btnSave).setOnClickListener {
             save()
             finish()
@@ -192,6 +197,12 @@ class SettingsActivity : AppCompatActivity() {
             }
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
+    }
+
+    private fun copyDebugLog() {
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("CTRL debug log", CrashReporter.debugLog(this)))
+        Toast.makeText(this, "Debug log copied", Toast.LENGTH_SHORT).show()
     }
 
     private fun cacheModels(provider: ProviderId, list: List<ModelInfo>) {

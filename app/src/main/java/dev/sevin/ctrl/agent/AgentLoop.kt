@@ -9,7 +9,9 @@ import dev.sevin.ctrl.inference.LlamaCppEngine
 import dev.sevin.ctrl.provider.ModelInfo
 import dev.sevin.ctrl.provider.ProviderId
 import dev.sevin.ctrl.provider.ProviderParsers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,7 +24,13 @@ import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
 class AgentLoop(private val runtime: CtrlRuntime) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val exceptionHandler = CoroutineExceptionHandler { _, error ->
+        runtime.append("system", "Agent error: ${error.message}")
+        runtime.log.append("AGENT_ERROR ${error.javaClass.simpleName}: ${error.message}")
+        runtime.progress = "Idle"
+        runtime.notifyChanged()
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + exceptionHandler)
     private val stopFlag = AtomicBoolean(false)
     private val pauseFlag = AtomicBoolean(false)
     private var job: Job? = null
@@ -43,6 +51,10 @@ class AgentLoop(private val runtime: CtrlRuntime) {
         runtime.engines.llama.stop()
         confirmWait?.complete(false)
         job?.cancel()
+        try {
+            runtime.runStore.markIdle()
+        } catch (_: Exception) {
+        }
         runtime.progress = "Stopped"
         runtime.append("system", "Stopped.")
         runtime.log.append("STOP")
@@ -72,121 +84,149 @@ class AgentLoop(private val runtime: CtrlRuntime) {
     }
 
     private suspend fun runLoop() {
-        val settings = runtime.settings
-        val config = settings.currentConfig()
-        ProviderParsers.validateConfig(config)?.let {
-            runtime.append("system", it)
-            return
-        }
-        if (config.provider != ProviderId.LOCAL && config.model.isBlank()) {
-            runtime.append("system", "Pick a model in Settings.")
-            return
-        }
-
-        val maxSteps = settings.maxSteps
-        var screenshotRequested = false
         var lastImage: String? = null
-
-        for (step in 1..maxSteps) {
-            if (stopFlag.get()) break
-            while (pauseFlag.get() && !stopFlag.get()) delay(150)
-            if (stopFlag.get()) break
-
-            runtime.progress = "Step $step / $maxSteps"
-            runtime.notifyChanged()
-
-            val a11y = CtrlAccessibilityService.instance
-            if (a11y == null) {
-                runtime.append("system", "Enable CTRL accessibility first.")
-                break
+        try {
+            runtime.runStore.markRunning(runtime.messages.lastOrNull { it.role == "user" }?.text.orEmpty())
+            val settings = runtime.settings
+            val config = settings.currentConfig()
+            ProviderParsers.validateConfig(config)?.let {
+                runtime.append("system", it)
+                return
             }
-            val feed = withContext(Dispatchers.Main) { a11y.currentFeed() }
-            val sparse = feed.isSparse(settings.sparseThreshold)
-            val visionOk = settings.screenshotsEnabled && modelSupportsVision(config.provider)
-            var feedNote = ""
-            if ((screenshotRequested || sparse) && settings.screenshotsEnabled) {
-                val shot = runtime.capture.capture()
-                when {
-                    shot.secureBlack -> feedNote = "Screenshot is black (FLAG_SECURE or protected surface)."
-                    shot.error != null && shot.jpeg == null -> feedNote = "Screenshot failed: ${shot.error}"
-                    else -> {
-                        lastImage = if (visionOk) shot.base64 else null
-                        feedNote = if (visionOk) {
-                            "Screenshot attached."
-                        } else {
-                            "Screenshot captured, but the current model does not report vision; feed only."
+            if (config.provider != ProviderId.LOCAL && config.model.isBlank()) {
+                runtime.append("system", "Pick a model in Settings.")
+                return
+            }
+
+            val maxSteps = settings.maxSteps
+            var screenshotRequested = false
+
+            for (step in 1..maxSteps) {
+                if (stopFlag.get()) break
+                while (pauseFlag.get() && !stopFlag.get()) delay(150)
+                if (stopFlag.get()) break
+
+                runtime.progress = "Step $step / $maxSteps"
+                runtime.notifyChanged()
+
+                val a11y = CtrlAccessibilityService.instance
+                if (a11y == null) {
+                    runtime.append("system", "Enable CTRL accessibility first.")
+                    break
+                }
+                val feed = try {
+                    withContext(Dispatchers.Main) { a11y.currentFeed() }
+                } catch (e: Exception) {
+                    runtime.log.append("FEED_ERROR ${e.message}")
+                    runtime.feed
+                }
+                val sparse = feed.isSparse(settings.sparseThreshold)
+                val visionOk = settings.screenshotsEnabled && modelSupportsVision(config.provider)
+                var feedNote = ""
+                if ((screenshotRequested || sparse) && settings.screenshotsEnabled) {
+                    val shot = try {
+                        withContext(Dispatchers.IO) { runtime.capture.capture() }
+                    } catch (e: Exception) {
+                        runtime.capture.stop()
+                        dev.sevin.ctrl.capture.ScreenshotResult(
+                            null, null, false, "screenshot unavailable, need re-consent",
+                        )
+                    }
+                    when {
+                        shot.secureBlack -> feedNote = "Screenshot is black (FLAG_SECURE or protected surface)."
+                        shot.error != null && shot.jpeg == null -> feedNote = shot.error ?: "Screenshot failed"
+                        else -> {
+                            lastImage = if (visionOk) shot.base64 else null
+                            feedNote = if (visionOk) {
+                                "Screenshot attached."
+                            } else {
+                                "Screenshot captured, but the current model does not report vision; feed only."
+                            }
                         }
                     }
+                    screenshotRequested = false
+                    runtime.log.append("SCREENSHOT ${feedNote.take(80)}")
                 }
-                screenshotRequested = false
-            }
 
-            val turn = try {
-                complete(config.provider, feed.json, feedNote, lastImage)
-            } catch (e: Exception) {
-                runtime.append("system", "Model error: ${e.message}")
-                runtime.log.append("MODEL_ERROR ${e.message}")
-                break
-            }
-            lastImage = null
-
-            if (turn.assistantText.isNotBlank() && turn.calls.isEmpty()) {
-                runtime.append("assistant", turn.assistantText)
-            }
-
-            if (turn.calls.isEmpty()) {
-                if (turn.assistantText.isBlank()) runtime.append("assistant", "(no action)")
-                break
-            }
-
-            var finished = false
-            for (call in turn.calls) {
-                if (stopFlag.get()) break
-                val target = when (call) {
-                    is ToolCall.Tap -> call.index?.let { feed.node(it) }
-                    is ToolCall.TypeText -> call.index?.let { feed.node(it) }
-                    else -> null
+                val turn = try {
+                    complete(config.provider, feed.json, feedNote, lastImage)
+                } catch (e: Exception) {
+                    runtime.append("system", "Model error: ${e.message}")
+                    runtime.log.append("MODEL_ERROR ${e.message}")
+                    break
+                } finally {
+                    lastImage = null
                 }
-                val risk = RiskyActionClassifier.classify(call, target)
-                if (risk.blocked) {
-                    runtime.append("system", risk.reason)
-                    runtime.log.append("BLOCK ${call.name} ${risk.reason}")
-                    continue
+
+                if (turn.assistantText.isNotBlank() && turn.calls.isEmpty()) {
+                    runtime.append("assistant", turn.assistantText)
                 }
-                if (risk.requiresConfirm) {
-                    val ok = awaitConfirm("${risk.reason}: ${describe(call)}")
-                    if (!ok) {
-                        runtime.append("system", "Denied: ${describe(call)}")
-                        runtime.log.append("DENY ${describe(call)}")
-                        finished = true
-                        break
+
+                if (turn.calls.isEmpty()) {
+                    if (turn.assistantText.isBlank()) runtime.append("assistant", "(no action)")
+                    break
+                }
+
+                var finished = false
+                for (call in turn.calls) {
+                    if (stopFlag.get()) break
+                    val target = when (call) {
+                        is ToolCall.Tap -> call.index?.let { feed.node(it) }
+                        is ToolCall.TypeText -> call.index?.let { feed.node(it) }
+                        else -> null
                     }
-                }
-                val result = execute(call)
-                runtime.log.append("STEP $step ${describe(call)} -> $result")
-                runtime.progress = "Step $step / $maxSteps: ${call.name}"
-                runtime.notifyChanged()
-                when (call) {
-                    is ToolCall.Screenshot -> screenshotRequested = true
-                    is ToolCall.AskUser -> {
-                        runtime.append("assistant", call.question)
-                        finished = true
+                    val risk = RiskyActionClassifier.classify(call, target)
+                    if (risk.blocked) {
+                        runtime.append("system", risk.reason)
+                        runtime.log.append("BLOCK ${call.name} ${risk.reason}")
+                        continue
                     }
-                    is ToolCall.Done -> {
-                        runtime.append("assistant", call.summary.ifBlank { "Done." })
-                        finished = true
+                    if (risk.requiresConfirm) {
+                        val ok = awaitConfirm("${risk.reason}: ${describe(call)}")
+                        if (!ok) {
+                            runtime.append("system", "Denied: ${describe(call)}")
+                            runtime.log.append("DENY ${describe(call)}")
+                            finished = true
+                            break
+                        }
                     }
-                    else -> {}
+                    val result = execute(call)
+                    runtime.log.append("STEP $step ${describe(call)} -> $result")
+                    runtime.progress = "Step $step / $maxSteps: ${call.name}"
+                    runtime.notifyChanged()
+                    when (call) {
+                        is ToolCall.Screenshot -> screenshotRequested = true
+                        is ToolCall.AskUser -> {
+                            runtime.append("assistant", call.question)
+                            finished = true
+                        }
+                        is ToolCall.Done -> {
+                            runtime.append("assistant", call.summary.ifBlank { "Done." })
+                            finished = true
+                        }
+                        else -> {}
+                    }
+                    if (finished) break
                 }
                 if (finished) break
+                if (step == maxSteps) {
+                    runtime.append("system", "Reached the step limit ($maxSteps).")
+                }
             }
-            if (finished) break
-            if (step == maxSteps) {
-                runtime.append("system", "Reached the step limit ($maxSteps).")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            runtime.append("system", "Agent error: ${e.message}")
+            runtime.log.append("AGENT_ERROR ${e.javaClass.simpleName}: ${e.message}")
+        } finally {
+            lastImage = null
+            try {
+                runtime.runStore.markIdle()
+            } catch (_: Exception) {
             }
+            runtime.progress = "Idle"
+            runtime.notifyChanged()
         }
-        runtime.progress = "Idle"
-        runtime.notifyChanged()
     }
 
     private suspend fun complete(
@@ -241,27 +281,33 @@ class AgentLoop(private val runtime: CtrlRuntime) {
 
     private suspend fun execute(call: ToolCall): String {
         val a11y = CtrlAccessibilityService.instance ?: return "accessibility unavailable"
-        return withContext(Dispatchers.Main) {
-            when (call) {
-                is ToolCall.Tap -> {
-                    val ok = if (call.index != null) a11y.tapIndex(call.index, call.longPress)
-                    else if (call.x != null && call.y != null) a11y.tapPoint(call.x, call.y, call.longPress)
-                    else false
-                    if (ok) "ok" else "tap failed"
+        return try {
+            withContext(Dispatchers.Main) {
+                when (call) {
+                    is ToolCall.Tap -> {
+                        val ok = if (call.index != null) a11y.tapIndex(call.index, call.longPress)
+                        else if (call.x != null && call.y != null) a11y.tapPoint(call.x, call.y, call.longPress)
+                        else false
+                        if (ok) "ok" else "tap failed"
+                    }
+                    is ToolCall.TypeText -> if (a11y.setText(call.index, call.text)) "ok" else "type failed"
+                    is ToolCall.Swipe -> if (a11y.swipe(call.x1, call.y1, call.x2, call.y2, call.durationMs)) "ok" else "swipe failed"
+                    is ToolCall.Scroll -> if (a11y.scroll(call.index, call.direction)) "ok" else "scroll failed"
+                    is ToolCall.Global -> if (a11y.global(call.action)) "ok" else "global failed"
+                    is ToolCall.OpenApp -> if (a11y.openApp(call.target)) "ok" else "open_app failed"
+                    is ToolCall.Wait -> {
+                        delay(call.ms.coerceIn(50, 10_000).toLong())
+                        "ok"
+                    }
+                    is ToolCall.Screenshot -> "screenshot requested"
+                    is ToolCall.AskUser -> "asked user"
+                    is ToolCall.Done -> "done"
                 }
-                is ToolCall.TypeText -> if (a11y.setText(call.index, call.text)) "ok" else "type failed"
-                is ToolCall.Swipe -> if (a11y.swipe(call.x1, call.y1, call.x2, call.y2, call.durationMs)) "ok" else "swipe failed"
-                is ToolCall.Scroll -> if (a11y.scroll(call.index, call.direction)) "ok" else "scroll failed"
-                is ToolCall.Global -> if (a11y.global(call.action)) "ok" else "global failed"
-                is ToolCall.OpenApp -> if (a11y.openApp(call.target)) "ok" else "open_app failed"
-                is ToolCall.Wait -> {
-                    delay(call.ms.coerceIn(50, 10_000).toLong())
-                    "ok"
-                }
-                is ToolCall.Screenshot -> "screenshot requested"
-                is ToolCall.AskUser -> "asked user"
-                is ToolCall.Done -> "done"
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            "error: ${e.message}"
         }
     }
 

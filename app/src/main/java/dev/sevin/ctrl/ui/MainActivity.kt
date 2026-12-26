@@ -1,5 +1,7 @@
 package dev.sevin.ctrl.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
@@ -9,7 +11,10 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -18,6 +23,7 @@ import dev.sevin.ctrl.ChatMessage
 import dev.sevin.ctrl.CtrlApp
 import dev.sevin.ctrl.R
 import dev.sevin.ctrl.a11y.CtrlAccessibilityService
+import dev.sevin.ctrl.safety.CrashReporter
 import dev.sevin.ctrl.service.CtrlForegroundService
 
 class MainActivity : AppCompatActivity() {
@@ -42,6 +48,12 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnStop).setOnClickListener {
             CtrlApp.instance.runtime.agent.stop()
         }
+        findViewById<Button>(R.id.btnClearChat).setOnClickListener {
+            CtrlApp.instance.runtime.clearChat()
+        }
+        findViewById<Button>(R.id.btnCrashView).setOnClickListener { viewCrash() }
+        findViewById<Button>(R.id.btnCrashCopy).setOnClickListener { copyCrash() }
+        findViewById<Button>(R.id.btnCrashShare).setOnClickListener { shareCrash() }
         val input = findViewById<EditText>(R.id.input)
         val send = {
             val text = input.text.toString()
@@ -55,6 +67,7 @@ class MainActivity : AppCompatActivity() {
             } else false
         }
         handleIntent(intent)
+        bindCrashBanner()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -66,6 +79,7 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         CtrlApp.instance.runtime.addListener(refresh)
         render()
+        bindCrashBanner()
     }
 
     override fun onStop() {
@@ -87,6 +101,66 @@ class MainActivity : AppCompatActivity() {
         ContextCompat.startForegroundService(this, Intent(this, CtrlForegroundService::class.java))
     }
 
+    private fun bindCrashBanner() {
+        val crash = CrashReporter.readLastCrash(this)
+        val interrupted = CtrlApp.instance.runtime.lastRunInterrupted
+        val banner = findViewById<View>(R.id.crashBanner)
+        if (crash == null && !interrupted) {
+            banner.visibility = View.GONE
+            return
+        }
+        banner.visibility = View.VISIBLE
+        val text = buildString {
+            if (interrupted) append("Last run was interrupted (crash)")
+            if (crash != null) {
+                if (isNotEmpty()) append(". ")
+                append("A crash report is available.")
+            }
+        }
+        findViewById<TextView>(R.id.crashBannerText).text = text
+    }
+
+    private fun crashPayload(): String {
+        val crash = CrashReporter.readLastCrash(this)
+        val interrupted = if (CtrlApp.instance.runtime.lastRunInterrupted) {
+            "Last run was interrupted (crash)\n\n"
+        } else {
+            ""
+        }
+        return interrupted + (crash ?: CrashReporter.debugLog(this))
+    }
+
+    private fun viewCrash() {
+        val body = crashPayload()
+        val scroll = ScrollView(this)
+        val text = TextView(this).apply {
+            setPadding(32, 24, 32, 24)
+            setTextIsSelectable(true)
+            this.text = body
+        }
+        scroll.addView(text)
+        AlertDialog.Builder(this)
+            .setTitle("Crash report")
+            .setView(scroll)
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun copyCrash() {
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("CTRL crash", crashPayload()))
+        Toast.makeText(this, "Crash report copied", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun shareCrash() {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "CTRL crash report")
+            putExtra(Intent.EXTRA_TEXT, crashPayload())
+        }
+        startActivity(Intent.createChooser(send, "Share crash report"))
+    }
+
     private fun render() {
         val runtime = CtrlApp.instance.runtime
         adapter.submit(runtime.messages.toList())
@@ -96,6 +170,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.statusText).text =
             "${runtime.progress} · $provider · $a11y · $overlay"
         findViewById<RecyclerView>(R.id.chatList).scrollToPosition((adapter.itemCount - 1).coerceAtLeast(0))
+        bindCrashBanner()
     }
 
     companion object {

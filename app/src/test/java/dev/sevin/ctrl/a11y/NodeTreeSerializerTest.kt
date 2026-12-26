@@ -83,4 +83,44 @@ class NodeTreeSerializerTest {
         assertEquals(0, feed.nodes.size)
         assertTrue(feed.json.contains("\"n\":0"))
     }
+
+    @Test
+    fun depthCapTruncatesDeepTreesWithoutRecursing() {
+        var node = RawNode(
+            className = "android.widget.Button",
+            text = "leaf",
+            clickable = true,
+            bounds = Bounds(0, 0, 10, 10),
+        )
+        repeat(80) { i ->
+            node = RawNode(
+                className = "android.view.ViewGroup",
+                text = "level$i",
+                bounds = Bounds(0, 0, 100, 100),
+                children = listOf(node),
+            )
+        }
+        val feed = NodeTreeSerializer.serialize(node, "discord", maxDepth = 8, maxNodes = 200, maxChars = 12_000)
+        assertTrue(feed.truncated)
+        assertTrue(feed.nodes.none { it.text == "leaf" })
+        assertTrue(feed.nodes.any { it.text?.startsWith("level") == true })
+        assertTrue(feed.nodes.size <= 200)
+    }
+
+    @Test
+    fun nodeAndCharCapsAreEnforced() {
+        val children = (0 until 80).map { i ->
+            RawNode(
+                className = "android.widget.Button",
+                text = "Item $i with a fairly long label for Discord-like rows",
+                clickable = true,
+                bounds = Bounds(0, i * 20, 400, i * 20 + 18),
+            )
+        }
+        val tree = RawNode(className = "root", children = children)
+        val feed = NodeTreeSerializer.serialize(tree, "pkg", maxNodes = 12, maxChars = 500, maxDepth = 40)
+        assertTrue(feed.nodes.size <= 12)
+        assertTrue(feed.json.length <= 500)
+        assertTrue(feed.truncated)
+    }
 }

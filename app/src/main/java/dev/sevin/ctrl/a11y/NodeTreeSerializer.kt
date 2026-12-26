@@ -3,10 +3,12 @@ package dev.sevin.ctrl.a11y
 /**
  * Serializes an accessibility tree into compact JSON with short indices.
  * Pure Kotlin so it can be unit-tested without the Android framework.
+ * Walks iteratively so deep trees such as Discord cannot overflow the stack.
  */
 object NodeTreeSerializer {
     const val DEFAULT_MAX_NODES = 120
     const val DEFAULT_MAX_CHARS = 12_000
+    const val DEFAULT_MAX_DEPTH = 40
     const val MAX_FIELD = 80
 
     fun serialize(
@@ -14,6 +16,7 @@ object NodeTreeSerializer {
         packageName: String,
         maxNodes: Int = DEFAULT_MAX_NODES,
         maxChars: Int = DEFAULT_MAX_CHARS,
+        maxDepth: Int = DEFAULT_MAX_DEPTH,
     ): FeedSnapshot {
         if (root == null) {
             val empty = """{"pkg":${quote(packageName)},"n":0,"nodes":[]}"""
@@ -21,14 +24,14 @@ object NodeTreeSerializer {
         }
 
         val kept = mutableListOf<IndexedNode>()
-        collect(root, kept, maxNodes)
+        var truncated = collect(root, kept, maxNodes, maxDepth)
         val meaningful = kept.count { isMeaningful(it) }
 
         val sb = StringBuilder()
         sb.append("{\"pkg\":").append(quote(packageName))
         sb.append(",\"n\":").append(kept.size)
         sb.append(",\"nodes\":[")
-        var truncated = kept.size >= maxNodes
+        if (kept.size >= maxNodes) truncated = true
         for ((i, node) in kept.withIndex()) {
             if (i > 0) sb.append(',')
             val piece = encode(node)
@@ -61,33 +64,50 @@ object NodeTreeSerializer {
         return false
     }
 
-    private fun collect(node: RawNode, out: MutableList<IndexedNode>, maxNodes: Int) {
-        if (out.size >= maxNodes) return
-        if (shouldKeep(node)) {
-            out += IndexedNode(
-                index = out.size,
-                className = shortClass(node.className),
-                text = clip(node.text),
-                contentDescription = clip(node.contentDescription),
-                viewId = clip(node.viewId, 60),
-                bounds = node.bounds,
-                clickable = node.clickable,
-                editable = node.editable,
-                scrollable = node.scrollable,
-                checked = node.checked,
-                focused = node.focused,
-                password = node.password,
-            )
+    private fun collect(
+        root: RawNode,
+        out: MutableList<IndexedNode>,
+        maxNodes: Int,
+        maxDepth: Int,
+    ): Boolean {
+        var truncated = false
+        val stack = ArrayDeque<Pair<RawNode, Int>>()
+        stack.addLast(root to 0)
+        while (stack.isNotEmpty()) {
+            if (out.size >= maxNodes) {
+                truncated = true
+                break
+            }
+            val (node, depth) = stack.removeLast()
+            if (shouldKeep(node)) {
+                out += IndexedNode(
+                    index = out.size,
+                    className = shortClass(node.className),
+                    text = clip(node.text),
+                    contentDescription = clip(node.contentDescription),
+                    viewId = clip(node.viewId, 60),
+                    bounds = node.bounds,
+                    clickable = node.clickable,
+                    editable = node.editable,
+                    scrollable = node.scrollable,
+                    checked = node.checked,
+                    focused = node.focused,
+                    password = node.password,
+                )
+            }
+            if (depth >= maxDepth) {
+                if (node.children.isNotEmpty()) truncated = true
+                continue
+            }
+            for (i in node.children.indices.reversed()) {
+                stack.addLast(node.children[i] to (depth + 1))
+            }
         }
-        for (child in node.children) {
-            if (out.size >= maxNodes) return
-            collect(child, out, maxNodes)
-        }
+        return truncated
     }
 
     private fun shouldKeep(node: RawNode): Boolean {
         if (isMeaningful(node)) return true
-        // Keep unnamed containers only when they are the sole structural hint and have no children.
         return node.children.isEmpty() && node.bounds.width > 0 && node.bounds.height > 0 &&
             (node.longClickable || node.enabled.not())
     }

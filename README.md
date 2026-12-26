@@ -1,6 +1,6 @@
 # CTRL
 
-CTRL v0.1.1 is a native Android app that lets you chat with a model that operates the phone through Accessibility. It does not use root.
+CTRL v0.1.2 is a native Android app that lets you chat with a model that operates the phone through Accessibility. It does not use root.
 
 Package: `dev.sevin.ctrl`  
 minSdk 28 · targetSdk 35 · Kotlin · Gradle
@@ -15,6 +15,8 @@ minSdk 28 · targetSdk 35 · Kotlin · Gradle
 - A bounded agent loop with a Stop button that always works. Step progress is shown in the chat head.
 - Confirm dialogs before send, pay/buy/checkout, delete, uninstall, and permission/settings-looking actions. Password fields are never auto-typed.
 - Local action log.
+- Chat history is stored as text-only JSON lines in `filesDir` and restored on launch. A Clear chat button wipes it. Screenshots and base64 payloads are never kept in history or logs.
+- If the process dies mid-run, the next launch shows that the last run was interrupted and does not resume actions.
 
 ## Providers
 
@@ -99,6 +101,8 @@ Choose **Local (on-device)**, pick a `.gguf` file, set context/threads/GPU layer
 - Games, Flutter/canvas, and other custom-drawn UIs often expose a sparse accessibility feed. CTRL can fall back to a screenshot, but many models still struggle without a usable node tree.
 - Some apps ignore injected accessibility actions or `dispatchGesture` input.
 - `FLAG_SECURE` windows (banking, some DRM video, password managers) produce black frames. CTRL notes this to the model and continues with the text feed when one exists.
+- Screenshot capture keeps one MediaProjection VirtualDisplay alive after consent. Android 14+ allows `createVirtualDisplay` only once per token. If the projection dies, CTRL asks for re-consent instead of crashing.
+- After a crash, the next launch shows a banner with View / Copy / Share. Settings also has Copy debug log. Crash files live in `filesDir/crash/last_crash.txt`.
 - Accessibility cannot grant itself. Restricted settings on Android 13+ must be allowed manually for sideloaded APKs.
 - On-device llama.cpp is CPU-first in the default build. Vulkan/OpenCL need the optional flags and a device that actually supports those backends.
 - No Shizuku, no root, no bundled models.
@@ -107,10 +111,11 @@ Choose **Local (on-device)**, pick a `.gguf` file, set context/threads/GPU layer
 
 Unit tests cover:
 
-- node-tree serializer
+- node-tree serializer, including depth and size caps
 - tool-call parser
 - risky-action classifier
 - provider config / key-check parsing
 - `InferenceEngine` with a fake engine
+- chat history persistence and interrupted-run state
 
 On-device native inference cannot be runtime-tested in CI or this VM. The debug build compiles the llama.cpp JNI library for `arm64-v8a`; loading a GGUF and generating tokens still needs a real phone.

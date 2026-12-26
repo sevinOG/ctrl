@@ -2,6 +2,7 @@ package dev.sevin.ctrl
 
 import android.app.Application
 import android.content.ComponentCallbacks2
+import dev.sevin.ctrl.safety.CrashReporter
 
 class CtrlApp : Application() {
     lateinit var runtime: CtrlRuntime
@@ -10,6 +11,7 @@ class CtrlApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        CrashReporter.install(this)
         runtime = CtrlRuntime(this)
     }
 
